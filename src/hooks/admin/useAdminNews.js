@@ -5,15 +5,22 @@ import {
   deletePost as deletePostFromDb,
   togglePostStatus
 } from '../../services/db';
+import {
+  applySavedPostToList,
+  applyToggledStatusToList,
+  applyDeletedEntityFromList,
+} from '../../utils/adminMutationState';
 
 export function useAdminNews({ showToast, setConfirmModal, fetchStorageInfo }) {
   const [posts, setPosts] = useState([]);
   const [loadingPosts, setLoadingPosts] = useState(false);
+  const [postsError, setPostsError] = useState(null);
   const [isPostModalOpen, setIsPostModalOpen] = useState(false);
   const [currentPost, setCurrentPost] = useState(null);
   const [savingPost, setSavingPost] = useState(false);
 
   const [postTitle, setPostTitle] = useState('');
+  const [postSlug, setPostSlug] = useState('');
   const [postExcerpt, setPostExcerpt] = useState('');
   const [postContent, setPostContent] = useState('');
   const [postCategory, setPostCategory] = useState('Noticias Generales');
@@ -25,12 +32,14 @@ export function useAdminNews({ showToast, setConfirmModal, fetchStorageInfo }) {
   const [postPublishedAt, setPostPublishedAt] = useState('');
   const [postTags, setPostTags] = useState('');
 
-  const fetchPosts = useCallback(async () => {
+  const fetchPosts = useCallback(async ({ forceRefresh = false } = {}) => {
     setLoadingPosts(true);
+    setPostsError(null);
     try {
-      const data = await getAllPostsAdmin();
+      const data = await getAllPostsAdmin({ forceRefresh });
       setPosts(data);
-    } catch {
+    } catch (err) {
+      setPostsError(err?.message || "No se pudieron cargar las noticias.");
       showToast?.("Error cargando noticias", "error");
     } finally {
       setLoadingPosts(false);
@@ -42,6 +51,7 @@ export function useAdminNews({ showToast, setConfirmModal, fetchStorageInfo }) {
     setPostImageFile(null);
     if (post) {
       setPostTitle(post.title || '');
+      setPostSlug(post.slug || '');
       setPostExcerpt(post.excerpt || '');
       setPostContent(post.content || '');
       setPostCategory(post.category || 'Noticias Generales');
@@ -53,6 +63,7 @@ export function useAdminNews({ showToast, setConfirmModal, fetchStorageInfo }) {
       setPostTags(post.tags ? post.tags.join(', ') : '');
     } else {
       setPostTitle('');
+      setPostSlug('');
       setPostExcerpt('');
       setPostContent('');
       setPostCategory('Noticias Generales');
@@ -74,13 +85,16 @@ export function useAdminNews({ showToast, setConfirmModal, fetchStorageInfo }) {
 
   const handleSavePost = async (e) => {
     e.preventDefault();
+    if (savingPost) return;
     setSavingPost(true);
     const postData = {
       title: postTitle,
+      slug: postSlug.trim(),
       excerpt: postExcerpt,
       content: postContent,
       category: postCategory,
       featuredImage: postImage,
+      ...(currentPost?.featuredImage ? { previousImage: currentPost.featuredImage } : {}),
       author: postAuthor,
       status: postStatus,
       pinned: postPinned,
@@ -90,13 +104,16 @@ export function useAdminNews({ showToast, setConfirmModal, fetchStorageInfo }) {
     if (currentPost) postData.id = currentPost.id;
 
     try {
-      await savePostToDb(postData, postImageFile);
-      showToast?.(currentPost ? "Noticia actualizada" : "Noticia creada con éxito");
+      const saved = await savePostToDb(postData, postImageFile);
+      setPosts((prev) => applySavedPostToList(prev, saved, currentPost));
+      if (saved?.storageCleanupWarning) {
+        showToast?.(`Noticia guardada, pero ${saved.storageCleanupWarning}`, "error");
+      } else {
+        showToast?.(currentPost ? "Noticia actualizada" : "Noticia creada con éxito");
+      }
       closePostModal();
-      fetchPosts();
-      fetchStorageInfo?.();
-    } catch {
-      showToast?.("Error al guardar la noticia", "error");
+    } catch (err) {
+      showToast?.(err?.message || "Error al guardar la noticia", "error");
     } finally {
       setSavingPost(false);
     }
@@ -104,11 +121,14 @@ export function useAdminNews({ showToast, setConfirmModal, fetchStorageInfo }) {
 
   const handleTogglePostStatus = async (id, currentStatus) => {
     try {
-      await togglePostStatus(id, currentStatus);
+      const resultStatus = await togglePostStatus(id, currentStatus);
+      const nextStatus = typeof resultStatus === 'string'
+        ? resultStatus
+        : (currentStatus === 'published' ? 'draft' : 'published');
+      setPosts((prev) => applyToggledStatusToList(prev, id, nextStatus));
       showToast?.("Estado de noticia actualizado");
-      fetchPosts();
-    } catch {
-      showToast?.("Error al cambiar estado de la noticia", "error");
+    } catch (err) {
+      showToast?.(err?.message || "Error al cambiar estado de la noticia", "error");
     }
   };
 
@@ -121,11 +141,10 @@ export function useAdminNews({ showToast, setConfirmModal, fetchStorageInfo }) {
       onConfirm: async () => {
         try {
           await deletePostFromDb(id);
+          setPosts((prev) => applyDeletedEntityFromList(prev, id));
           showToast?.("Noticia eliminada con éxito");
-          fetchPosts();
-          fetchStorageInfo?.();
-        } catch {
-          showToast?.("Error al eliminar noticia", "error");
+        } catch (err) {
+          showToast?.(err?.message || "Error al eliminar noticia", "error");
         }
       }
     });
@@ -134,6 +153,7 @@ export function useAdminNews({ showToast, setConfirmModal, fetchStorageInfo }) {
   return {
     posts,
     loadingPosts,
+    postsError,
     fetchPosts,
     isPostModalOpen,
     currentPost,
@@ -144,6 +164,7 @@ export function useAdminNews({ showToast, setConfirmModal, fetchStorageInfo }) {
     handleTogglePostStatus,
     handleDeletePost,
     postTitle, setPostTitle,
+    postSlug, setPostSlug,
     postExcerpt, setPostExcerpt,
     postContent, setPostContent,
     postCategory, setPostCategory,

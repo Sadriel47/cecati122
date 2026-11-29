@@ -18,9 +18,10 @@ export function PreRegisterForm({
   const { config } = useSiteConfig();
   const containerRef = useRef(null);
 
-  const bankName = config?.bankName || 'BANORTE';
-  const bankAccount = config?.bankAccountNumber || '1056897860';
-  const bankClabe = config?.bankClabe || '';
+  const bankName = config?.bankName?.trim() || '';
+  const bankAccount = config?.bankAccountNumber?.trim() || '';
+  const bankClabe = config?.bankClabe?.trim() || '';
+  const hasBankInfo = Boolean(bankName && bankAccount);
 
   useEffect(() => {
     if (containerRef.current) {
@@ -41,10 +42,10 @@ export function PreRegisterForm({
           <div className="space-y-1 border-b border-gray-200 dark:border-gray-600 pb-3">
             <h4 className="font-black text-lg text-gray-900 dark:text-white flex items-center gap-2">
               <i className="ri-user-add-line text-cecati dark:text-red-400 text-xl"></i>
-              Formulario de Pre-registro Oficial
+              Solicitar Información del Curso
             </h4>
             <p className="text-xs text-gray-600 dark:text-gray-300">
-              Reserva tu lugar para <strong>{selectedCourse.title}</strong> en 30 segundos.
+              Déjanos tus datos para recibir información sobre <strong>{selectedCourse.title}</strong>.
             </p>
           </div>
 
@@ -116,7 +117,14 @@ export function PreRegisterForm({
               <span>Recordatorio de Inscripción Oficial:</span>
             </div>
             <p className="text-[11px] leading-relaxed">
-              Presenta tus copias (Acta, CURP, Comprobante de estudios, Domicilio, 2 fotos infantil) y comprobante de pago en <strong>{bankName}</strong> (Cuenta: <strong>{bankAccount}</strong>{bankClabe ? ` | CLABE: ${bankClabe}` : ''}).
+              Presenta tus copias (Acta, CURP, Comprobante de estudios, Domicilio, 2 fotos infantil){' '}
+              {hasBankInfo ? (
+                <>
+                  y comprobante de pago en <strong>{bankName}</strong> (Cuenta: <strong>{bankAccount}</strong>{bankClabe ? ` | CLABE: ${bankClabe}` : ''}).
+                </>
+              ) : (
+                'y comprobante de pago correspondiente.'
+              )}
             </p>
           </div>
 
@@ -133,7 +141,7 @@ export function PreRegisterForm({
             ) : (
               <>
                 <i className="ri-check-double-line text-xl"></i>
-                <span>Confirmar Pre-registro</span>
+                <span>Enviar Solicitud de Información</span>
               </>
             )}
           </button>

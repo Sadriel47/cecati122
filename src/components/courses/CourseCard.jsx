@@ -1,12 +1,17 @@
 import { memo } from 'react';
 import { formatCourseDate, getCourseStatusBadge, getShiftBadge } from '../../utils/dateUtils';
-import { getCategoryLabel, getCategoryIcon } from '../../utils/searchUtils';
+import { useCatalog } from '../../context/CatalogContext';
+import { SmartImage } from '../common/SmartImage';
+import { formatDisplayCoursePrice } from '../../utils/coursePriceUtils';
 
 export const CourseCard = memo(function CourseCard({ course, onOpenDetails }) {
+  const { getCourseCategoryBadge } = useCatalog();
+  const badge = getCourseCategoryBadge(course);
   const statusBadge = getCourseStatusBadge(course.startDate, course.endDate);
   const shiftBadge = getShiftBadge(course.shift);
+  const displayPrice = formatDisplayCoursePrice(course.price);
 
-  let rawImg = course.image || 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?q=80';
+  let rawImg = course.image || '';
   if (rawImg.includes('unsplash.com') && !rawImg.includes('w=')) {
     rawImg += '&w=400&q=75&auto=format';
   }
@@ -36,20 +41,22 @@ export const CourseCard = memo(function CourseCard({ course, onOpenDetails }) {
       <div>
         {/* Imagen de Portada con Badge de Estado y Especialidad */}
         <div className="relative h-48 overflow-hidden bg-gray-100 dark:bg-gray-700">
-          <img
+          <SmartImage
             src={rawImg}
-            alt={course.title}
+            alt={course.title || 'Curso CECATI 122'}
             loading="lazy"
             decoding="async"
+            imageWidth={400}
+            sizes="(max-width: 640px) 92vw, (max-width: 1024px) 45vw, 380px"
             width="400"
             height="225"
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
+          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent pointer-events-none"></div>
 
           <span className="absolute top-3 left-3 px-3 py-1 rounded-full text-xs font-extrabold bg-cecati text-white shadow-md flex items-center gap-1.5">
-            <i className={getCategoryIcon(course.category)}></i>
-            <span className="capitalize">{getCategoryLabel(course.category)}</span>
+            <i className={badge.icon}></i>
+            <span>{badge.label}</span>
           </span>
 
           <span className={`absolute top-3 right-3 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border shadow-sm flex items-center gap-1 ${statusBadge.colorClass}`}>
@@ -57,11 +64,13 @@ export const CourseCard = memo(function CourseCard({ course, onOpenDetails }) {
             <span>{statusBadge.label}</span>
           </span>
 
-          <div className="absolute bottom-3 left-4 right-4 text-white flex justify-between items-end">
-            <span className="text-xs font-bold text-emerald-400 bg-emerald-950/80 px-2.5 py-0.5 rounded-full border border-emerald-500/30">
-              {course.price || '$1,200 MXN'}
-            </span>
-          </div>
+          {displayPrice && (
+            <div className="absolute bottom-3 left-4 right-4 text-white flex justify-between items-end">
+              <span className="text-xs font-bold text-emerald-400 bg-emerald-950/80 px-2.5 py-0.5 rounded-full border border-emerald-500/30">
+                {displayPrice}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Información del Curso */}

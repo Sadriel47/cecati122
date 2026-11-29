@@ -1,22 +1,23 @@
 import { auth, db } from '../firebase/config';
 import { 
-  getCourses as fetchCoursesFromFirestore, 
+  getCourses as fetchCoursesFromFirestore,
+  getCoursesPage as fetchCoursesPageFromFirestore,
   getCourseCount as fetchCountFromFirestore,
   getCourseById as fetchCourseByIdFromFirestore,
   saveCourse as saveCourseToFirestore, 
-  deleteCourse as removeCourseFromFirestore
+  deleteCourse as removeCourseFromFirestore,
+  updateCourseStatus as updateCourseStatusInFirestore
 } from './coursesService';
 
 export const checkFirebaseStatus = () => !!db;
 export const getFirebaseAuth = () => auth;
 
 export const getCourses = async (category = 'todos', publicOnly = false) => {
-  try {
-    return await fetchCoursesFromFirestore(category, publicOnly);
-  } catch (err) {
-    console.warn("Error al obtener cursos:", err);
-    return [];
-  }
+  return await fetchCoursesFromFirestore(category, publicOnly);
+};
+
+export const getCoursesPage = async (options = {}) => {
+  return await fetchCoursesPageFromFirestore(options);
 };
 
 export const getCourseById = async (id) => {
@@ -45,6 +46,10 @@ export const deleteCourse = async (id, imageUrl = null) => {
   return await removeCourseFromFirestore(id, imageUrl);
 };
 
+export const updateCourseStatus = async (id, nextStatus) => {
+  return await updateCourseStatusInFirestore(id, nextStatus);
+};
+
 // Re-exportación de Servicios de Blog y Noticias
 export { 
   getPosts, 
@@ -66,7 +71,7 @@ export {
 } from './testimonialsService';
 
 // Re-exportación de Servicio de Monitoreo de Almacenamiento
-export { calculateStorageUsage } from './storageUsageService';
+export { calculateStorageUsage, calculateStorageUsageFromData } from './storageUsageService';
 
 // Re-exportación de Servicio de Configuración de Sitio y Contacto
 export {

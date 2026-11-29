@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { PreRegisterForm } from './PreRegisterForm';
 import { useSiteConfig } from '../../context/SiteConfigContext';
+import { formatDisplayCoursePrice } from '../../utils/coursePriceUtils';
 
 export function CourseDetailTabs({
   activeTab,
@@ -17,14 +18,16 @@ export function CourseDetailTabs({
   submittingReg,
   handleRegisterSubmit
 }) {
-  const { config } = useSiteConfig();
+  const { config, configStatus, configError } = useSiteConfig();
   const [copiedBank, setCopiedBank] = useState(false);
   const [copiedClabe, setCopiedClabe] = useState(false);
 
-  const bankName = config?.bankName || 'BANORTE';
-  const bankAccount = config?.bankAccountNumber || '1056897860';
-  const bankHolder = config?.bankAccountHolder || 'CECATI 122';
-  const bankClabe = config?.bankClabe || '';
+  const bankName = config?.bankName?.trim() || '';
+  const bankAccount = config?.bankAccountNumber?.trim() || '';
+  const bankHolder = config?.bankAccountHolder?.trim() || '';
+  const bankClabe = config?.bankClabe?.trim() || '';
+  const hasBankInfo = Boolean(bankName && bankAccount && bankHolder);
+  const coursePrice = formatDisplayCoursePrice(selectedCourse?.price);
 
   const handleCopyAccount = (textToCopy = bankAccount) => {
     navigator.clipboard.writeText(textToCopy);
@@ -121,7 +124,7 @@ export function CourseDetailTabs({
                 </button>
               </div>
               <p className="text-xs text-gray-600 dark:text-gray-300">
-                Copia simple de: Acta de nacimiento, CURP, Comprobante de estudios, Comprobante de domicilio, 2 Fotos infantil a color y Comprobante de pago Banorte.
+                Copia simple de: Acta de nacimiento, CURP, Comprobante de estudios, Comprobante de domicilio, 2 Fotos infantil a color y {bankName ? `Comprobante de pago (${bankName})` : 'Comprobante de pago oficial'}.
               </p>
             </div>
           </div>
@@ -169,7 +172,7 @@ export function CourseDetailTabs({
                   { title: 'Comprobante de estudios', icon: 'ri-article-line' },
                   { title: 'Comprobante de domicilio', icon: 'ri-home-4-line' },
                   { title: '2 Fotografías tamaño infantil a color', icon: 'ri-image-line' },
-                  { title: `Comprobante de pago (${bankName})`, icon: 'ri-ticket-2-line' },
+                  { title: bankName ? `Comprobante de pago (${bankName})` : 'Comprobante de pago', icon: 'ri-ticket-2-line' },
                 ].map((req, idx) => (
                   <li key={idx} className="flex items-center gap-2.5 p-3 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 shadow-2xs">
                     <i className={`${req.icon} text-cecati dark:text-red-400 text-lg shrink-0`}></i>
@@ -180,116 +183,141 @@ export function CourseDetailTabs({
             </div>
 
             {/* CARD DINÁMICA DE CUENTA BANCARIA */}
-            <div className="p-5 rounded-3xl bg-gradient-to-br from-red-600 to-rose-700 text-white shadow-xl space-y-3">
-              <div className="flex justify-between items-start">
-                <div>
-                  <span className="text-xs uppercase font-extrabold tracking-widest text-red-200 block">Depósito Bancario</span>
-                  <h5 className="text-xl font-black">{bankName}</h5>
-                </div>
-                <i className="ri-bank-line text-3xl text-red-200"></i>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="p-3 bg-black/20 backdrop-blur-md rounded-2xl flex items-center justify-between border border-white/20">
+            {hasBankInfo ? (
+              <div className="p-5 rounded-3xl bg-gradient-to-br from-red-600 to-rose-700 text-white shadow-xl space-y-3">
+                <div className="flex justify-between items-start">
                   <div>
-                    <span className="text-[10px] text-red-100 uppercase tracking-wider block font-bold">Número de Cuenta {bankName}</span>
-                    <strong className="text-xl font-mono tracking-wider font-extrabold text-white">{bankAccount}</strong>
+                    <span className="text-xs uppercase font-extrabold tracking-widest text-red-200 block">Depósito Bancario</span>
+                    <h5 className="text-xl font-black">{bankName}</h5>
                   </div>
-                  <button
-                    onClick={() => handleCopyAccount(bankAccount)}
-                    className="px-3 py-2 rounded-xl bg-white text-rose-700 font-extrabold text-xs shadow-md hover:bg-rose-50 transition-all flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <i className={copiedBank ? "ri-check-line text-emerald-600" : "ri-file-copy-line"}></i>
-                    <span>{copiedBank ? "¡Copiado!" : "Copiar"}</span>
-                  </button>
+                  <i className="ri-bank-line text-3xl text-red-200"></i>
                 </div>
 
-                {bankClabe && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="p-3 bg-black/20 backdrop-blur-md rounded-2xl flex items-center justify-between border border-white/20">
                     <div>
-                      <span className="text-[10px] text-red-100 uppercase tracking-wider block font-bold">CLABE Interbancaria (SPEI)</span>
-                      <strong className="text-base font-mono tracking-wider font-extrabold text-white">{bankClabe}</strong>
+                      <span className="text-[10px] text-red-100 uppercase tracking-wider block font-bold">Número de Cuenta {bankName}</span>
+                      <strong className="text-xl font-mono tracking-wider font-extrabold text-white">{bankAccount}</strong>
                     </div>
                     <button
-                      onClick={() => handleCopyClabe(bankClabe)}
+                      onClick={() => handleCopyAccount(bankAccount)}
                       className="px-3 py-2 rounded-xl bg-white text-rose-700 font-extrabold text-xs shadow-md hover:bg-rose-50 transition-all flex items-center gap-1.5 cursor-pointer"
                     >
-                      <i className={copiedClabe ? "ri-check-line text-emerald-600" : "ri-file-copy-line"}></i>
-                      <span>{copiedClabe ? "¡Copiado!" : "Copiar"}</span>
+                      <i className={copiedBank ? "ri-check-line text-emerald-600" : "ri-file-copy-line"}></i>
+                      <span>{copiedBank ? "¡Copiado!" : "Copiar"}</span>
                     </button>
                   </div>
+
+                  {bankClabe && (
+                    <div className="p-3 bg-black/20 backdrop-blur-md rounded-2xl flex items-center justify-between border border-white/20">
+                      <div>
+                        <span className="text-[10px] text-red-100 uppercase tracking-wider block font-bold">CLABE Interbancaria (SPEI)</span>
+                        <strong className="text-base font-mono tracking-wider font-extrabold text-white">{bankClabe}</strong>
+                      </div>
+                      <button
+                        onClick={() => handleCopyClabe(bankClabe)}
+                        className="px-3 py-2 rounded-xl bg-white text-rose-700 font-extrabold text-xs shadow-md hover:bg-rose-50 transition-all flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <i className={copiedClabe ? "ri-check-line text-emerald-600" : "ri-file-copy-line"}></i>
+                        <span>{copiedClabe ? "¡Copiado!" : "Copiar"}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {bankHolder && (
+                  <div className="flex items-center justify-between text-xs text-red-100 pt-1">
+                    <span>Beneficiario: <strong>{bankHolder}</strong></span>
+                  </div>
                 )}
-              </div>
 
-              <div className="flex items-center justify-between text-xs text-red-100 pt-1">
-                <span>Beneficiario: <strong>{bankHolder}</strong></span>
+                <p className="text-xs text-red-100 font-medium">
+                  * Realiza tu depósito por esta cantidad exacta en cualquier sucursal {bankName} o transferencia electrónica y entrega el ticket original junto con tus copias.
+                </p>
               </div>
-
-              <p className="text-xs text-red-100 font-medium">
-                * Realiza tu depósito por esta cantidad exacta en cualquier sucursal {bankName} o transferencia electrónica y entrega el ticket original junto con tus copias.
-              </p>
-            </div>
+            ) : (
+              <div className="p-4 rounded-2xl bg-gray-50 dark:bg-gray-700/40 border border-gray-200 dark:border-gray-600 text-xs text-gray-600 dark:text-gray-300 flex items-center gap-2.5">
+                <i className="ri-information-line text-base text-gray-400 shrink-0"></i>
+                <span>Información de depósito bancario pendiente de configuración.</span>
+              </div>
+            )}
           </div>
         )}
 
         {/* PESTAÑA: PAGOS Y BANCO */}
         {activeTab === 'payments' && (
           <div className="space-y-5 animate-fade-in">
-            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-between">
-              <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Inversión Única del Curso</span>
-                <h4 className="text-2xl font-black text-emerald-800 dark:text-emerald-300">{selectedCourse.price}</h4>
+            {coursePrice && (
+              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Inversión Única del Curso</span>
+                  <h4 className="text-2xl font-black text-emerald-800 dark:text-emerald-300">{coursePrice}</h4>
+                </div>
+                <span className="text-xs bg-emerald-600 text-white px-3 py-1 rounded-full font-bold">Sin mensualidades</span>
               </div>
-              <span className="text-xs bg-emerald-600 text-white px-3 py-1 rounded-full font-bold">Sin mensualidades</span>
-            </div>
+            )}
 
             {/* BANCO DEPOSIT INFO DINÁMICO */}
-            <div className="p-5 rounded-3xl bg-gray-50 dark:bg-gray-700/40 border border-gray-200 dark:border-gray-600 space-y-4">
-              <div className="flex items-center gap-2">
-                <i className="ri-bank-card-fill text-2xl text-cecati dark:text-red-400"></i>
-                <div>
-                  <h5 className="font-extrabold text-gray-900 dark:text-white text-sm">Cuenta de Depósito Oficial</h5>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">Banco {bankName} • {bankHolder}</p>
-                </div>
+            {configStatus === 'error' ? (
+              <div className="p-4 rounded-2xl bg-red-50/70 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs text-red-700 dark:text-red-300 flex items-center gap-2.5">
+                <i className="ri-error-warning-line text-base shrink-0"></i>
+                <span>{configError || 'No fue posible consultar los datos bancarios en este momento.'}</span>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="p-3.5 bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-600 flex items-center justify-between">
+            ) : hasBankInfo ? (
+              <div className="p-5 rounded-3xl bg-gray-50 dark:bg-gray-700/40 border border-gray-200 dark:border-gray-600 space-y-4">
+                <div className="flex items-center gap-2">
+                  <i className="ri-bank-card-fill text-2xl text-cecati dark:text-red-400"></i>
                   <div>
-                    <span className="text-xs text-gray-500 dark:text-gray-400 block font-semibold">Número de Cuenta {bankName}:</span>
-                    <strong className="text-lg sm:text-xl font-mono font-extrabold text-gray-900 dark:text-white">{bankAccount}</strong>
+                    <h5 className="font-extrabold text-gray-900 dark:text-white text-sm">Cuenta de Depósito Oficial</h5>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Banco {bankName}{bankHolder ? ` • ${bankHolder}` : ''}
+                    </p>
                   </div>
-                  <button
-                    onClick={() => handleCopyAccount(bankAccount)}
-                    className="px-3.5 py-2 rounded-xl bg-cecati hover:bg-cecati-hover text-white font-bold text-xs shadow-md transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
-                  >
-                    <i className={copiedBank ? "ri-check-line text-emerald-300" : "ri-file-copy-line"}></i>
-                    <span>{copiedBank ? "¡Copiado!" : "Copiar"}</span>
-                  </button>
                 </div>
 
-                {bankClabe && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="p-3.5 bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-600 flex items-center justify-between">
                     <div>
-                      <span className="text-xs text-gray-500 dark:text-gray-400 block font-semibold">CLABE Interbancaria (SPEI):</span>
-                      <strong className="text-base sm:text-lg font-mono font-extrabold text-gray-900 dark:text-white">{bankClabe}</strong>
+                      <span className="text-xs text-gray-500 dark:text-gray-400 block font-semibold">Número de Cuenta {bankName}:</span>
+                      <strong className="text-lg sm:text-xl font-mono font-extrabold text-gray-900 dark:text-white">{bankAccount}</strong>
                     </div>
                     <button
-                      onClick={() => handleCopyClabe(bankClabe)}
-                      className="px-3.5 py-2 rounded-xl bg-gray-800 dark:bg-gray-600 hover:bg-gray-900 text-white font-bold text-xs shadow-md transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
+                      onClick={() => handleCopyAccount(bankAccount)}
+                      className="px-3.5 py-2 rounded-xl bg-cecati hover:bg-cecati-hover text-white font-bold text-xs shadow-md transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
                     >
-                      <i className={copiedClabe ? "ri-check-line text-emerald-300" : "ri-file-copy-line"}></i>
-                      <span>{copiedClabe ? "¡Copiado!" : "Copiar"}</span>
+                      <i className={copiedBank ? "ri-check-line text-emerald-300" : "ri-file-copy-line"}></i>
+                      <span>{copiedBank ? "¡Copiado!" : "Copiar"}</span>
                     </button>
                   </div>
-                )}
-              </div>
 
-              <div className="text-xs text-gray-600 dark:text-gray-300 space-y-1 pt-1 border-t border-gray-200/60 dark:border-gray-600/60">
-                <p><strong>Nota importante para tu inscripción:</strong></p>
-                <p>Realiza tu depósito o transferencia bancaria y presenta tu comprobante impreso junto con tus documentos (Acta de Nacimiento, CURP, Comprobante de estudios, Comprobante de domicilio y 2 fotos tamaño infantil).</p>
+                  {bankClabe && (
+                    <div className="p-3.5 bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-600 flex items-center justify-between">
+                      <div>
+                        <span className="text-xs text-gray-500 dark:text-gray-400 block font-semibold">CLABE Interbancaria (SPEI):</span>
+                        <strong className="text-base sm:text-lg font-mono font-extrabold text-gray-900 dark:text-white">{bankClabe}</strong>
+                      </div>
+                      <button
+                        onClick={() => handleCopyClabe(bankClabe)}
+                        className="px-3.5 py-2 rounded-xl bg-gray-800 dark:bg-gray-600 hover:bg-gray-900 text-white font-bold text-xs shadow-md transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        <i className={copiedClabe ? "ri-check-line text-emerald-300" : "ri-file-copy-line"}></i>
+                        <span>{copiedClabe ? "¡Copiado!" : "Copiar"}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="text-xs text-gray-600 dark:text-gray-300 space-y-1 pt-1 border-t border-gray-200/60 dark:border-gray-600/60">
+                  <p><strong>Nota importante para tu inscripción:</strong></p>
+                  <p>Realiza tu depósito o transferencia bancaria y presenta tu comprobante impreso junto con tus documentos (Acta de Nacimiento, CURP, Comprobante de estudios, Comprobante de domicilio y 2 fotos tamaño infantil).</p>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="p-4 rounded-2xl bg-gray-50 dark:bg-gray-700/40 border border-gray-200 dark:border-gray-600 text-xs text-gray-600 dark:text-gray-300 flex items-center gap-2.5">
+                <i className="ri-information-line text-base text-gray-400 shrink-0"></i>
+                <span>La información de pago está pendiente de publicación. Consulta directamente en el plantel.</span>
+              </div>
+            )}
           </div>
         )}
 

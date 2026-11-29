@@ -1,10 +1,11 @@
 import { Swiper, SwiperSlide } from 'swiper/react';
 import { Navigation } from 'swiper/modules';
+import { SmartImage } from '../common/SmartImage';
 
 import 'swiper/css';
 import 'swiper/css/navigation';
 
-export function TestimonialsSection({ testimonials }) {
+export function TestimonialsSection({ testimonials = [] }) {
   return (
     <section className="py-20 bg-gray-50 dark:bg-gray-900/50 transition-colors duration-300" id="testimonios">
       <div className="max-w-6xl mx-auto px-4">
@@ -17,13 +18,26 @@ export function TestimonialsSection({ testimonials }) {
           </h2>
         </div>
 
+        {testimonials.length === 0 ? (
+          <div className="max-w-2xl mx-auto rounded-3xl p-10 bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 text-center space-y-2 text-gray-500 dark:text-gray-400 shadow-sm">
+            <i className="ri-chat-quote-line text-4xl block text-cecati/60"></i>
+            <p className="text-sm font-medium">Aún no hay testimonios publicados.</p>
+          </div>
+        ) : (
         <div className="max-w-4xl mx-auto rounded-3xl overflow-hidden shadow-2xl bg-white dark:bg-gray-800 grid grid-cols-1 md:grid-cols-12 border border-gray-100 dark:border-gray-700">
           <div className="md:col-span-5 relative min-h-[260px]">
-            <img
-              src="/assets/img/home.jpg"
-              alt="Alumnos en Clase"
-              className="w-full h-full object-cover"
-            />
+            <picture>
+              <source srcSet="/assets/img/home.webp" type="image/webp" />
+              <img
+                src="/assets/img/home.jpg"
+                alt="Alumnos en Clase"
+                loading="lazy"
+                decoding="async"
+                width="1280"
+                height="747"
+                className="w-full h-full object-cover"
+              />
+            </picture>
             <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent md:bg-gradient-to-r md:from-transparent md:to-black/40"></div>
           </div>
 
@@ -65,10 +79,15 @@ export function TestimonialsSection({ testimonials }) {
 
                     {/* Perfil del Estudiante */}
                     <div className="flex items-center gap-3 pt-2">
-                      <img
-                        src={item.avatar || "/assets/img/testimonial-profile-1.png"}
-                        alt={item.studentName}
-                        className="w-12 h-12 rounded-full object-cover ring-2 ring-cecati"
+                      <SmartImage
+                        src={item.avatar === '/assets/img/testimonial-profile-1.png' || !item.avatar ? '/assets/img/testimonial-profile-1.webp' : item.avatar}
+                        alt={item.studentName || 'Egresado CECATI 122'}
+                        fallbackIcon="ri-user-line"
+                        width="48"
+                        height="48"
+                        sizes="48px"
+                        className="w-12 h-12 rounded-full object-cover ring-2 ring-cecati shrink-0"
+                        fallbackClassName="w-12 h-12 rounded-full ring-2 ring-cecati shrink-0"
                       />
                       <div>
                         <h4 className="text-sm font-bold text-gray-900 dark:text-white">{item.studentName}</h4>
@@ -91,6 +110,7 @@ export function TestimonialsSection({ testimonials }) {
             </div>
           </div>
         </div>
+        )}
       </div>
     </section>
   );

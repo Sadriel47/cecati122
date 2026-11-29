@@ -1,8 +1,11 @@
 import { useEffect } from 'react';
 import { useSiteConfig } from '../context/SiteConfigContext';
+import { useCatalog } from '../context/CatalogContext';
 
 export default function Nosotros() {
   const { config, getWhatsAppLink } = useSiteConfig();
+  const { activeSpecialties } = useCatalog();
+  const specialtyCount = activeSpecialties.length;
 
   useEffect(() => {
     document.title = "Nosotros - CECATI 122";
@@ -15,12 +18,19 @@ export default function Nosotros() {
       {/*==================== HERO NOSOTROS ====================*/}
       <section className="relative min-h-[60vh] flex items-center justify-center pt-24 pb-16 px-4 overflow-hidden border-b border-zinc-200/80 dark:border-transparent" id="home">
         {/* Background Image */}
-        <img
-          src="/assets/img/home.jpg"
-          alt="CECATI 122 Instalaciones"
-          className="absolute inset-0 w-full h-full object-cover object-center"
-          onError={(e) => { e.target.style.display = 'none'; }}
-        />
+        <picture>
+          <source srcSet="/assets/img/home.webp" type="image/webp" />
+          <img
+            src="/assets/img/home.jpg"
+            alt="CECATI 122 Instalaciones"
+            fetchPriority="high"
+            decoding="async"
+            width="1280"
+            height="747"
+            className="absolute inset-0 w-full h-full object-cover object-center"
+            onError={(e) => { e.target.style.display = 'none'; }}
+          />
+        </picture>
         {/* Gradient Overlay */}
         <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/70 to-black/90 backdrop-blur-md"></div>
         <div className="hidden dark:block absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-zinc-950 via-zinc-950/70 to-transparent backdrop-blur-sm pointer-events-none z-10"></div>
@@ -71,11 +81,18 @@ export default function Nosotros() {
 
               <div className="lg:col-span-5 flex justify-center items-center">
                 <div className="p-8 sm:p-10 rounded-3xl bg-gray-50 dark:bg-gray-700/40 border border-gray-100 dark:border-gray-700 flex flex-col items-center justify-center max-w-sm w-full shadow-lg hover:shadow-xl transition-all duration-300 group">
-                  <img
-                    src="/assets/img/dgcft.png"
-                    alt="Logotipo Oficial DGCFT"
-                    className="w-full h-36 sm:h-48 object-contain filter drop-shadow-md group-hover:scale-105 transition-transform duration-300"
-                  />
+                  <picture>
+                    <source srcSet="/assets/img/dgcft.webp" type="image/webp" />
+                    <img
+                      src="/assets/img/dgcft.png"
+                      alt="Logotipo Oficial DGCFT"
+                      loading="lazy"
+                      decoding="async"
+                      width="800"
+                      height="800"
+                      className="w-full h-36 sm:h-48 object-contain filter drop-shadow-md group-hover:scale-105 transition-transform duration-300"
+                    />
+                  </picture>
                   <span className="mt-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest text-center">
                     DGCFT • SEMS • SEP
                   </span>
@@ -153,20 +170,24 @@ export default function Nosotros() {
             </div>
           </div>
 
-          {/* Estadísticas Clave */}
+          {/* Identidad y Datos Verificables */}
           <div className="p-8 rounded-3xl bg-gradient-to-r from-gray-900 via-gray-800 to-gray-950 text-white shadow-2xl">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-8 text-center divide-y sm:divide-y-0 sm:divide-x divide-gray-700">
               <div className="pt-4 sm:pt-0">
-                <span className="block text-4xl sm:text-5xl font-black text-red-400 mb-1">+43</span>
-                <span className="text-sm font-medium text-gray-300">Años de Trayectoria Institucional</span>
+                <span className="block text-3xl sm:text-4xl font-black text-red-400 mb-1">DGCFT - SEP</span>
+                <span className="text-sm font-medium text-gray-300">Certificación con Validez Oficial</span>
               </div>
               <div className="pt-4 sm:pt-0">
-                <span className="block text-4xl sm:text-5xl font-black text-white mb-1">15+</span>
-                <span className="text-sm font-medium text-gray-300">Especialidades Técnicas</span>
+                <span className="block text-3xl sm:text-4xl font-black text-white mb-1">
+                  {specialtyCount > 0 ? specialtyCount : 'Catálogo'}
+                </span>
+                <span className="text-sm font-medium text-gray-300">
+                  {specialtyCount > 0 ? 'Especialidades Activas' : 'Formación Técnica Especializada'}
+                </span>
               </div>
               <div className="pt-4 sm:pt-0">
-                <span className="block text-4xl sm:text-5xl font-black text-red-400 mb-1">+56,000</span>
-                <span className="text-sm font-medium text-gray-300">Egresados Certificados</span>
+                <span className="block text-3xl sm:text-4xl font-black text-red-400 mb-1">Práctico</span>
+                <span className="text-sm font-medium text-gray-300">Talleres Equipados para el Trabajo</span>
               </div>
             </div>
           </div>
@@ -185,72 +206,89 @@ export default function Nosotros() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
               {/* Información de contacto */}
               <div className="lg:col-span-5 space-y-6">
-                <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-50 dark:bg-gray-700/50">
-                  <div className="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-900/30 text-[var(--cecati-color)] dark:text-red-400 flex items-center justify-center text-xl font-bold shrink-0">
-                    <i className="ri-map-pin-2-fill"></i>
+                {config.address?.trim() && (
+                  <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-50 dark:bg-gray-700/50">
+                    <div className="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-900/30 text-[var(--cecati-color)] dark:text-red-400 flex items-center justify-center text-xl font-bold shrink-0">
+                      <i className="ri-map-pin-2-fill"></i>
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-gray-900 dark:text-white text-sm">Dirección</h4>
+                      <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-0.5 leading-relaxed">
+                        {config.address}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="font-bold text-gray-900 dark:text-white text-sm">Dirección</h4>
-                    <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-0.5 leading-relaxed">
-                      Av. Venustiano Carranza 22, Adolfo López Mateos, Tequisquiapan, Qro., México C.P. 76750
-                    </p>
-                  </div>
-                </div>
+                )}
 
-                <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-50 dark:bg-gray-700/50">
-                  <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xl font-bold shrink-0">
-                    <i className="ri-phone-fill"></i>
+                {!config.address?.trim() && !config.phone?.trim() && !config.whatsapp?.trim() && !config.schedule?.trim() && !config.email?.trim() && (
+                  <div className="p-5 rounded-2xl bg-gray-50 dark:bg-gray-700/50 text-xs sm:text-sm text-gray-600 dark:text-gray-300 flex items-center gap-3">
+                    <i className="ri-information-line text-lg text-gray-400 shrink-0"></i>
+                    <span>Información de contacto y ubicación pendiente de publicación.</span>
                   </div>
-                  <div>
-                    <h4 className="font-bold text-gray-900 dark:text-white text-sm">Teléfono</h4>
-                    <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-0.5">
-                      {config.phone || '+52 442 661 7408'}
-                    </p>
-                  </div>
-                </div>
+                )}
 
-                <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-50 dark:bg-gray-700/50">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xl font-bold shrink-0">
-                    <i className="ri-whatsapp-fill text-emerald-500"></i>
+                {config.phone?.trim() && (
+                  <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-50 dark:bg-gray-700/50">
+                    <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xl font-bold shrink-0">
+                      <i className="ri-phone-fill"></i>
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-gray-900 dark:text-white text-sm">Teléfono</h4>
+                      <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-0.5">
+                        {config.phone}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="font-bold text-gray-900 dark:text-white text-sm">WhatsApp</h4>
-                    <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-0.5">
-                      <a
-                        href={getWhatsAppLink('Hola, quisiera información sobre las instalaciones y cursos')}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-emerald-600 dark:text-emerald-400 font-bold hover:underline"
-                      >
-                        {config.whatsapp || '4426617408'}
-                      </a>
-                    </p>
-                  </div>
-                </div>
+                )}
 
-                <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-50 dark:bg-gray-700/50">
-                  <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center text-xl font-bold shrink-0">
-                    <i className="ri-time-line"></i>
+                {config.whatsapp?.trim() && getWhatsAppLink('Hola, quisiera información sobre las instalaciones y cursos') && (
+                  <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-50 dark:bg-gray-700/50">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xl font-bold shrink-0">
+                      <i className="ri-whatsapp-fill text-emerald-500"></i>
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-gray-900 dark:text-white text-sm">WhatsApp</h4>
+                      <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-0.5">
+                        <a
+                          href={getWhatsAppLink('Hola, quisiera información sobre las instalaciones y cursos')}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-emerald-600 dark:text-emerald-400 font-bold hover:underline"
+                        >
+                          {config.whatsapp}
+                        </a>
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="font-bold text-gray-900 dark:text-white text-sm">Horario de Atención</h4>
-                    <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-0.5">
-                      {config.schedule || 'Lun - Vie: 7:00 am - 9:00 pm | Sáb: 7:00 am - 1:00 pm'}
-                    </p>
-                  </div>
-                </div>
+                )}
 
-                <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-50 dark:bg-gray-700/50">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xl font-bold shrink-0">
-                    <i className="ri-mail-fill"></i>
+                {config.schedule?.trim() && (
+                  <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-50 dark:bg-gray-700/50">
+                    <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center text-xl font-bold shrink-0">
+                      <i className="ri-time-line"></i>
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-gray-900 dark:text-white text-sm">Horario de Atención</h4>
+                      <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-0.5">
+                        {config.schedule}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="font-bold text-gray-900 dark:text-white text-sm">Correo Electrónico</h4>
-                    <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-0.5 break-all">
-                      {config.email || 'cecati122.dir@dgcft.sems.gob.mx'}
-                    </p>
+                )}
+
+                {config.email?.trim() && (
+                  <div className="flex items-start gap-4 p-4 rounded-2xl bg-gray-50 dark:bg-gray-700/50">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xl font-bold shrink-0">
+                      <i className="ri-mail-fill"></i>
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-gray-900 dark:text-white text-sm">Correo Electrónico</h4>
+                      <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mt-0.5 break-all">
+                        {config.email}
+                      </p>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* Map iFrame */}
@@ -272,7 +310,18 @@ export default function Nosotros() {
 
           {/* Banner Instalaciones */}
           <div className="relative rounded-3xl overflow-hidden shadow-2xl h-80 sm:h-96">
-            <img src="/assets/img/home.jpg" alt="Instalaciones CECATI 122" className="w-full h-full object-cover" />
+            <picture>
+              <source srcSet="/assets/img/home.webp" type="image/webp" />
+              <img
+                src="/assets/img/home.jpg"
+                alt="Instalaciones CECATI 122"
+                loading="lazy"
+                decoding="async"
+                width="1280"
+                height="747"
+                className="w-full h-full object-cover"
+              />
+            </picture>
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent flex items-end p-8 sm:p-12">
               <div className="text-white space-y-2">
                 <span className="px-3 py-1 rounded-full text-xs font-bold bg-red-600 text-white">

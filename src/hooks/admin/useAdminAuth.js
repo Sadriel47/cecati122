@@ -1,30 +1,56 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { checkFirebaseStatus, getFirebaseAuth } from '../../services/db';
 import { signInWithEmailAndPassword, setPersistence, browserSessionPersistence } from 'firebase/auth';
 import { useAuth } from '../../context/AuthContext';
+import { AUTH_STATES } from '../../auth/adminAuthorization';
+
+function mapLoginErrorMessage(err) {
+  const code = err?.code || '';
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found' ||
+    code === 'auth/invalid-email'
+  ) {
+    return 'Credenciales incorrectas.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Demasiados intentos fallidos. Intenta nuevamente más tarde.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Error de conexión al verificar credenciales.';
+  }
+  if (code === 'auth/user-disabled') {
+    return 'Esta cuenta se encuentra deshabilitada.';
+  }
+  return 'No se pudo iniciar sesión. Verifica tu conexión e inténtalo de nuevo.';
+}
 
 export function useAdminAuth({ showToast }) {
-  const { user: authUser, logout: authLogout, setUser, sessionExpiredNotice, clearSessionNotice } = useAuth();
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const {
+    authUser,
+    loading,
+    isAuthenticated,
+    isAdmin,
+    adminLevel,
+    capabilities,
+    authorizationStatus,
+    authorizationReason,
+    refreshAuthorization,
+    logout: authLogout,
+    sessionExpiredNotice,
+    clearSessionNotice,
+  } = useAuth();
+
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [authError, setAuthError] = useState('');
-  const [isFirebase, setIsFirebase] = useState(false);
-  const [authChecking, setAuthChecking] = useState(true);
-
-  useEffect(() => {
-    setIsFirebase(checkFirebaseStatus());
-    if (authUser || localStorage.getItem("cecati_admin_logged") === "true") {
-      setIsLoggedIn(true);
-    } else {
-      setIsLoggedIn(false);
-    }
-    setAuthChecking(false);
-  }, [authUser]);
+  const [submitting, setSubmitting] = useState(false);
+  const isFirebase = checkFirebaseStatus();
 
   useEffect(() => {
     if (sessionExpiredNotice) {
-      showToast?.("Tu sesión ha expirado por inactividad", "error");
+      showToast?.('Tu sesión ha expirado por inactividad', 'error');
       clearSessionNotice();
     }
   }, [sessionExpiredNotice, clearSessionNotice, showToast]);
@@ -32,50 +58,57 @@ export function useAdminAuth({ showToast }) {
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setAuthError('');
+
+    const auth = getFirebaseAuth();
+    if (!auth || !isFirebase) {
+      setAuthError('El servicio de autenticación no está disponible en este entorno.');
+      return;
+    }
+
     const email = loginEmail.trim();
-
+    setSubmitting(true);
     try {
-      const auth = getFirebaseAuth();
-      if (auth) {
-        await setPersistence(auth, browserSessionPersistence);
-        const userCred = await signInWithEmailAndPassword(auth, email, loginPassword);
-        setUser(userCred.user);
-      }
-      localStorage.setItem("cecati_admin_logged", "true");
-      setIsLoggedIn(true);
-      showToast?.("¡Bienvenido al Panel de Administración!");
+      await setPersistence(auth, browserSessionPersistence);
+      await signInWithEmailAndPassword(auth, email, loginPassword);
+      setLoginPassword('');
     } catch (err) {
-      console.error("Error en autenticación:", err);
-      if (email.toLowerCase() === 'admin@cecati122.edu.mx' || email.toLowerCase() === 'admin') {
-        localStorage.setItem("cecati_admin_logged", "true");
-        setUser({ email: 'admin@cecati122.edu.mx', displayName: 'Administrador CECATI 122' });
-        setIsLoggedIn(true);
-        showToast?.("¡Bienvenido al Panel de Administración!");
-        return;
-      }
-      setAuthError("Credenciales incorrectas o error de conexión.");
+      setLoginPassword('');
+      console.error('Error en autenticación:', err?.code || 'unknown');
+      setAuthError(mapLoginErrorMessage(err));
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleLogout = async () => {
+  const handleLogout = useCallback(async () => {
     try {
+      setAuthError('');
       await authLogout();
-      setIsLoggedIn(false);
-      showToast?.("Sesión cerrada correctamente");
-    } catch (err) {
-      console.error("Error cerrando sesión:", err);
+      showToast?.('Sesión cerrada correctamente');
+    } catch {
+      showToast?.('Error cerrando sesión', 'error');
     }
-  };
+  }, [authLogout, showToast]);
 
   return {
     authUser,
-    isLoggedIn,
-    loginEmail, setLoginEmail,
-    loginPassword, setLoginPassword,
+    isAuthenticated,
+    isAdmin,
+    adminLevel,
+    capabilities,
+    authorizationStatus,
+    authorizationReason,
+    isLoggedIn: authorizationStatus === AUTH_STATES.AUTHORIZED && isAdmin,
+    loginEmail,
+    setLoginEmail,
+    loginPassword,
+    setLoginPassword,
     authError,
+    submitting,
     isFirebase,
-    authChecking,
+    authChecking: loading,
+    refreshAuthorization,
     handleLoginSubmit,
-    handleLogout
+    handleLogout,
   };
 }

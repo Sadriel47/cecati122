@@ -1,20 +1,18 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { getSearchSuggestions, getCategoryLabel, getCategoryIcon } from '../../utils/searchUtils';
+import { useCatalog } from '../../context/CatalogContext';
+import { getSearchSuggestions } from '../../utils/searchUtils';
 import { getShiftBadge } from '../../utils/dateUtils';
+import { SmartImage } from '../common/SmartImage';
 
-export function CategoryBar({ category, setCategory }) {
+export function CategoryBar({ category, setCategory, categoriesToShow = [] }) {
   const scrollRef = useRef(null);
 
-  const categories = [
-    { id: 'todos', label: 'Todos los Cursos', icon: 'ri-apps-2-line' },
-    { id: 'tecnologia', label: 'Tecnología', icon: 'ri-computer-line' },
-    { id: 'textil', label: 'Textil y Confección', icon: 'ri-shirt-line' },
-    { id: 'gastronomia', label: 'Gastronomía', icon: 'ri-cake-3-line' },
-    { id: 'administracion', label: 'Administración', icon: 'ri-briefcase-line' },
-    { id: 'automotriz', label: 'Automotriz', icon: 'ri-tools-line' },
-    { id: 'estilismo', label: 'Estilismo y Belleza', icon: 'ri-scissors-line' },
-    { id: 'idiomas', label: 'Idiomas', icon: 'ri-global-line' },
-  ];
+  const categories = useMemo(() => {
+    return [
+      { id: 'todos', name: 'Todos los Cursos', icon: 'ri-apps-2-line' },
+      ...categoriesToShow,
+    ];
+  }, [categoriesToShow]);
 
   const handleScroll = (direction) => {
     if (scrollRef.current) {
@@ -50,8 +48,8 @@ export function CategoryBar({ category, setCategory }) {
                 : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/70 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-800/70'
                 }`}
             >
-              <i className={`${cat.icon} text-base`}></i>
-              <span>{cat.label}</span>
+              <i className={`${cat.icon || 'ri-folder-line'} text-base`}></i>
+              <span>{cat.name || cat.label}</span>
             </button>
           );
         })}
@@ -72,19 +70,43 @@ export function CategoryBar({ category, setCategory }) {
 export function CourseFilters({
   category,
   setCategory,
+  specialty = 'todas',
+  setSpecialty,
   searchTerm,
   setSearchTerm,
   courses = [],
-  onSelectCourse
+  onSelectCourse,
+  showCategoryBar = false,
 }) {
+  const {
+    activeCategories,
+    activeSpecialties,
+    categories,
+    specialties,
+    loading: catalogLoading,
+    getCourseCategoryBadge,
+  } = useCatalog();
+
   const [isFocused, setIsFocused] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const searchContainerRef = useRef(null);
 
-  // Obtener sugerencias simplificadas
+  // Mostrar solo categorías activas que tengan al menos una especialidad activa
+  const categoriesWithSpecialties = useMemo(() => {
+    return activeCategories.filter((cat) =>
+      activeSpecialties.some((spec) => spec.categoryId === cat.id)
+    );
+  }, [activeCategories, activeSpecialties]);
+
+  const specialtiesForSelectedCategory = useMemo(() => {
+    if (!category || category === 'todos') return [];
+    return activeSpecialties.filter((spec) => spec.categoryId === category);
+  }, [category, activeSpecialties]);
+
+  // Obtener sugerencias simplificadas desde el catálogo dinámico
   const suggestions = useMemo(() => {
-    return getSearchSuggestions(courses, searchTerm, 5);
-  }, [courses, searchTerm]);
+    return getSearchSuggestions(courses, searchTerm, 5, { specialties, categories });
+  }, [courses, searchTerm, specialties, categories]);
 
   const hasQuery = Boolean(searchTerm && searchTerm.trim().length >= 2);
   const hasResults = suggestions.specialty || suggestions.courses.length > 0;
@@ -117,9 +139,12 @@ export function CourseFilters({
 
   // Filtrar por la especialidad sugerida
   const handleSelectSpecialty = (spec) => {
-    setSearchTerm(spec.shortLabel || spec.label);
-    if (setCategory) {
-      setCategory(spec.id);
+    setSearchTerm('');
+    if (setCategory && spec.categoryId) {
+      setCategory(spec.categoryId);
+    }
+    if (setSpecialty) {
+      setSpecialty(spec.id);
     }
     setIsFocused(false);
     setSelectedIndex(-1);
@@ -158,12 +183,19 @@ export function CourseFilters({
       <section className="relative min-h-[48vh] flex items-center justify-center pt-32 pb-14 px-4 border-b border-zinc-200/80 dark:border-transparent z-30 overflow-visible" id="cursos-hero">
         {/* Contenedor de fondo */}
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <img
-            src="/assets/img/home-img-1.jpg"
-            alt="Cursos CECATI 122"
-            className="w-full h-full object-cover object-center"
-            onError={(e) => { e.target.style.display = 'none'; }}
-          />
+          <picture>
+            <source srcSet="/assets/img/home-img-1.webp" type="image/webp" />
+            <img
+              src="/assets/img/home-img-1.jpg"
+              alt="Cursos CECATI 122"
+              fetchPriority="high"
+              decoding="async"
+              width="844"
+              height="457"
+              className="w-full h-full object-cover object-center"
+              onError={(e) => { e.target.style.display = 'none'; }}
+            />
+          </picture>
           <div className="absolute inset-0 bg-gradient-to-b from-black/85 via-black/75 to-black/90 backdrop-blur-xs"></div>
           <div className="hidden dark:block absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-zinc-950 via-zinc-950/70 to-transparent backdrop-blur-sm pointer-events-none"></div>
         </div>
@@ -181,6 +213,17 @@ export function CourseFilters({
           <p className="text-base sm:text-lg text-gray-200 max-w-2xl mx-auto font-light leading-relaxed">
             Capacitación técnica de alto impacto para el trabajo y el emprendimiento. Diplomas con validez oficial SEP.
           </p>
+
+          <div
+            role="status"
+            aria-label="Anuncio institucional Bloque 2"
+            className="inline-flex items-center justify-center gap-2.5 px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-white/10 backdrop-blur-md border border-red-400/40 text-white shadow-md mx-auto"
+          >
+            <span className="w-2 h-2 rounded-full bg-red-400 shrink-0" aria-hidden="true"></span>
+            <span className="text-sm sm:text-base font-bold tracking-tight text-white">
+              Ya iniciamos nuestro Bloque 2
+            </span>
+          </div>
 
           <div className="max-w-xl mx-auto pt-3 relative" ref={searchContainerRef}>
             <div className="relative flex items-center">
@@ -266,13 +309,16 @@ export function CourseFilters({
                             >
                               {/* Miniatura */}
                               <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg overflow-hidden shrink-0 bg-zinc-200 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700">
-                                <img
-                                  src={course.image || 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?q=80'}
-                                  alt={course.title}
+                                <SmartImage
+                                  src={course.image || ''}
+                                  alt={course.title || 'Curso CECATI 122'}
+                                  imageWidth={400}
+                                  sizes="44px"
+                                  width="44"
+                                  height="44"
                                   className="w-full h-full object-cover"
-                                  onError={(e) => {
-                                    e.target.src = 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?q=80';
-                                  }}
+                                  fallbackClassName="w-full h-full"
+                                  fallbackIcon="ri-image-line"
                                 />
                               </div>
 
@@ -282,7 +328,7 @@ export function CourseFilters({
                                   {course.title}
                                 </h4>
                                 <div className="flex items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400 pt-0.5">
-                                  <span>{getCategoryLabel(course.category)}</span>
+                                  <span>{getCourseCategoryBadge(course).label}</span>
                                   <span>•</span>
                                   <span className={shiftBadge.colorClass + " font-semibold px-1 rounded text-[10px]"}>
                                     {course.shift || 'Matutino'}
@@ -313,11 +359,48 @@ export function CourseFilters({
         </div>
       </section>
 
-      {/* CATEGORY BAR */}
-      {/* Oculto temporalmente a petición del usuario porque hay pocos cursos */}
-      {false && (
-        <section className="max-w-6xl mx-auto px-4 -mt-6 relative z-20">
-          <CategoryBar category={category} setCategory={setCategory} />
+      {/* CATEGORY & SPECIALTY BAR (Deshabilitado en /cursos salvo activación explícita) */}
+      {showCategoryBar && !catalogLoading && categoriesWithSpecialties.length > 0 && (
+        <section className="max-w-6xl mx-auto px-4 -mt-6 relative z-20 space-y-3">
+          <CategoryBar
+            category={category}
+            setCategory={(nextCat) => {
+              setCategory(nextCat);
+              setSpecialty?.('todas');
+            }}
+            categoriesToShow={categoriesWithSpecialties}
+          />
+
+          {specialtiesForSelectedCategory.length > 1 && setSpecialty && (
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+              <button
+                type="button"
+                onClick={() => setSpecialty('todas')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  specialty === 'todas'
+                    ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow-sm'
+                    : 'bg-gray-100 dark:bg-zinc-800 text-gray-600 dark:text-zinc-300 hover:bg-gray-200 dark:hover:bg-zinc-700'
+                }`}
+              >
+                Todas las especialidades
+              </button>
+              {specialtiesForSelectedCategory.map((spec) => (
+                <button
+                  key={spec.id}
+                  type="button"
+                  onClick={() => setSpecialty(spec.id)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
+                    specialty === spec.id
+                      ? 'bg-cecati text-white shadow-sm'
+                      : 'bg-gray-100 dark:bg-zinc-800 text-gray-600 dark:text-zinc-300 hover:bg-gray-200 dark:hover:bg-zinc-700'
+                  }`}
+                >
+                  <i className={spec.icon || 'ri-book-open-line'}></i>
+                  <span>{spec.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
       )}
     </>

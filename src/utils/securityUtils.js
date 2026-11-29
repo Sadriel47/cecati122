@@ -1,3 +1,6 @@
+import { formatDisplayCoursePrice } from './coursePriceUtils.js';
+import { isValidImageSrc } from './imageUtils.js';
+
 /**
  * Utilidades de seguridad: Sanitización contra XSS, validación de esquemas y rate limiting en cliente.
  */
@@ -74,23 +77,87 @@ export function isValidEmail(email) {
 }
 
 /**
- * Valida el esquema de datos de un curso antes de enviarse a la base de datos.
+ * Limpia texto plano eliminando vectores de scripts/esquemas peligrosos sin alterar
+ * caracteres legibles (&, /, ', ") al almacenarse en Firestore.
+ * @param {string} input
+ * @returns {string}
  */
-export function validateCourseSchema(data) {
+export function sanitizePlainText(input) {
+  if (typeof input !== 'string') return '';
+
+  return input
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+    .replace(/<\/?[^>]+(>|$)/g, '')
+    .replace(/javascript:/gi, '')
+    .replace(/data:/gi, '')
+    .replace(/vbscript:/gi, '')
+    .trim();
+}
+
+export const ALLOWED_COURSE_STATUSES = ['active', 'inactive', 'draft'];
+export const TOGGLEABLE_COURSE_STATUSES = ['active', 'inactive'];
+
+/**
+ * Valida el esquema de datos de un curso antes de enviarse a la base de datos.
+ * Aplica la misma política para guardado completo y actualizaciones rápidas.
+ * @param {Object} data
+ * @param {{ requireImage?: boolean, requirePrice?: boolean }} [options]
+ */
+export function validateCourseSchema(data = {}, options = {}) {
+  const { requireImage = false, requirePrice = true } = options;
   const errors = [];
 
   if (!data.title || typeof data.title !== 'string' || data.title.trim().length < 3) {
     errors.push("El título del curso debe tener al menos 3 caracteres.");
-  } else if (data.title.length > 150) {
+  } else if (data.title.trim().length > 150) {
     errors.push("El título no puede exceder 150 caracteres.");
   }
 
-  if (data.shift !== undefined && typeof data.shift !== 'string') {
-    errors.push("El turno debe ser un texto (Matutino, Vespertino, Sabatino, etc.).");
+  if (!data.category || typeof data.category !== 'string' || !data.category.trim()) {
+    errors.push("La categoría del curso es obligatoria.");
   }
 
-  if (data.instructor !== undefined && typeof data.instructor !== 'string') {
-    errors.push("El nombre del profesor(a) debe ser una cadena de texto.");
+  if (data.status !== undefined && !ALLOWED_COURSE_STATUSES.includes(data.status)) {
+    errors.push("El estado del curso debe ser 'active', 'inactive' o 'draft'.");
+  }
+
+  if (requirePrice) {
+    if (formatDisplayCoursePrice(data.price) === '') {
+      errors.push("El precio del curso debe ser un monto válido mayor o igual a 0.");
+    }
+  } else if (data.price !== undefined && data.price !== '' && formatDisplayCoursePrice(data.price) === '') {
+    errors.push("El precio del curso no es válido.");
+  }
+
+  if (data.shift !== undefined && (typeof data.shift !== 'string' || !data.shift.trim())) {
+    errors.push("El turno debe ser un texto válido (Matutino, Vespertino, Sabatino, etc.).");
+  }
+
+  if (data.instructor !== undefined) {
+    if (typeof data.instructor !== 'string') {
+      errors.push("El nombre del profesor(a) debe ser una cadena de texto.");
+    } else if (data.instructor.trim().length > 120) {
+      errors.push("El nombre del profesor(a) no puede exceder 120 caracteres.");
+    }
+  }
+
+  const startDate = typeof data.startDate === 'string' ? data.startDate.trim() : '';
+  const endDate = typeof data.endDate === 'string' ? data.endDate.trim() : '';
+  if (startDate && !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+    errors.push("La fecha de inicio debe tener formato YYYY-MM-DD.");
+  }
+  if (endDate && !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    errors.push("La fecha de término debe tener formato YYYY-MM-DD.");
+  }
+  if (startDate && endDate && endDate < startDate) {
+    errors.push("La fecha de término no puede ser anterior a la fecha de inicio.");
+  }
+
+  const imageVal = typeof data.image === 'string' ? data.image.trim() : '';
+  if (requireImage && !imageVal) {
+    errors.push("Debes proporcionar una imagen válida o subir un archivo para el curso.");
+  } else if (imageVal && !isValidImageSrc(imageVal)) {
+    errors.push("La URL de la imagen del curso no es válida.");
   }
 
   return {

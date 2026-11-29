@@ -5,8 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
+    "dev:local": "node scripts/local-dev/dev-local.mjs",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "emulators": "firebase emulators:start --project cecati122-c7cfb",
+    "emulators:backup": "node scripts/local-dev/backup-emulator.mjs",
+    "emulators:restore-backup": "node scripts/local-dev/restore-backup.mjs",
+    "test:catalog": "node --import ./tests/firebaseStubLoader.mjs --test tests/catalog.test.js"
   },
   "dependencies": {
     "firebase": "^12.15.0",
@@ -20,6 +25,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.5.2",
+    "firebase-admin": "^14.5.1",
     "postcss": "^8.5.16",
     "tailwindcss": "^3.4.19",
     "vite": "^6.2.0"

@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { getPostByIdOrSlug, getPosts } from '../services/postsService';
+import { SmartImage } from '../components/common/SmartImage';
+import { optimizeImageUrl } from '../utils/imageUrl';
 
 export default function BlogPostDetail() {
   const { id } = useParams();
@@ -136,10 +138,12 @@ export default function BlogPostDetail() {
       <section className="relative min-h-[45vh] flex items-center justify-center pt-28 pb-16 px-4 overflow-hidden bg-gradient-to-br from-[#5C0A22] via-[#12161F] to-[#8B1336]">
         {/* Background Image */}
         <img
-          src={post.featuredImage || "/assets/img/home-img-2.jpg"}
-          alt={post.title} 
+          src={optimizeImageUrl(post.featuredImage, { width: 1280, quality: 75 }) || "/assets/img/home-img-2.webp"}
+          alt={post.title}
+          fetchPriority="high"
+          decoding="async"
           className="absolute inset-0 w-full h-full object-cover object-center"
-          onError={(e) => { e.target.src = "/assets/img/home-img-2.jpg"; }}
+          onError={(e) => { e.target.onerror = null; e.target.src = "/assets/img/home-img-2.jpg"; }}
         />
         {/* Gradient Overlay */}
         <div className="absolute inset-0 bg-gradient-to-b from-black/85 via-black/75 to-gray-900 backdrop-blur-sm"></div>
@@ -217,10 +221,11 @@ export default function BlogPostDetail() {
         {/* Imagen Destacada */}
         {post.featuredImage && (
           <div className="relative rounded-2xl overflow-hidden mb-10 shadow-lg border border-slate-200 dark:border-[#2A2A2E]">
-            <img
+            <SmartImage
               src={post.featuredImage}
-              alt={post.title}
+              alt={post.title || 'Publicación CECATI 122'}
               className="w-full max-h-[460px] object-cover"
+              fallbackClassName="w-full h-64 sm:h-80"
             />
           </div>
         )}
@@ -274,9 +279,9 @@ export default function BlogPostDetail() {
                   className="bg-white dark:bg-[#161618] rounded-xl overflow-hidden border border-slate-200 dark:border-[#2A2A2E] shadow-sm hover:shadow-md transition-all group flex flex-col justify-between"
                 >
                   <div className="h-36 overflow-hidden">
-                    <img
-                      src={rel.featuredImage}
-                      alt={rel.title}
+                    <SmartImage
+                      src={rel.featuredImage || ''}
+                      alt={rel.title || 'Publicación relacionada'}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                   </div>

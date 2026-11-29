@@ -1,13 +1,21 @@
 import { Link } from 'react-router-dom';
+import { SmartImage } from '../common/SmartImage';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import { Autoplay, Navigation, Pagination } from 'swiper/modules';
-import { getCategoryLabel, getCategoryIcon } from '../../utils/searchUtils';
+import { useCatalog } from '../../context/CatalogContext';
 
 import 'swiper/css';
 import 'swiper/css/navigation';
 import 'swiper/css/pagination';
 
-export function FeaturedCourses({ courses = [] }) {
+export function FeaturedCourses({
+  courses = [],
+  loading = false,
+  error = null,
+  onRetry = null,
+}) {
+  const { isCourseVisibleInPublicCatalog, getCourseCategoryBadge } = useCatalog();
+  const visibleCourses = courses.filter(isCourseVisibleInPublicCatalog);
   return (
     <section className="py-20 bg-white dark:bg-zinc-950 transition-colors duration-300 overflow-hidden" id="cursos">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
@@ -25,15 +33,34 @@ export function FeaturedCourses({ courses = [] }) {
         </div>
 
         {/* Carrusel Swiper con Botones Flotantes Laterales */}
-        {courses.length === 0 ? (
+        {loading ? (
           <div className="text-center py-12 text-gray-500 dark:text-gray-400">
             <i className="ri-loader-4-line ri-spin text-3xl mb-2 block text-cecati"></i>
             <p className="text-sm">Cargando cursos destacados...</p>
           </div>
+        ) : error ? (
+          <div className="max-w-xl mx-auto text-center py-10 px-6 rounded-3xl bg-red-50/70 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-300 space-y-3">
+            <i className="ri-error-warning-line text-3xl block"></i>
+            <p className="text-sm font-bold">{error}</p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="px-5 py-2 rounded-full bg-cecati text-white text-xs font-bold hover:bg-cecati-hover transition-colors cursor-pointer"
+              >
+                Reintentar
+              </button>
+            )}
+          </div>
+        ) : visibleCourses.length === 0 ? (
+          <div className="max-w-xl mx-auto text-center py-10 px-6 rounded-3xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-gray-500 dark:text-gray-400 space-y-2">
+            <i className="ri-book-open-line text-3xl block text-cecati/70"></i>
+            <p className="text-sm font-medium">Aún no hay cursos activos disponibles en este momento.</p>
+          </div>
         ) : (
           <div className="relative group/carousel touch-pan-y">
             {/* Botón Flotante Lateral Izquierdo (<) */}
-            {courses.length > 1 && (
+            {visibleCourses.length > 1 && (
               <button
                 type="button"
                 id="featured-prev-btn"
@@ -86,7 +113,9 @@ export function FeaturedCourses({ courses = [] }) {
               }}
               className="w-full pb-3 touch-pan-y [&_.swiper-wrapper]:items-stretch [&_.swiper-wrapper]:touch-pan-y select-none"
             >
-              {courses.map((course) => (
+              {visibleCourses.map((course) => {
+                const badge = getCourseCategoryBadge(course);
+                return (
                 <SwiperSlide key={course.id} className="!h-auto flex touch-pan-y select-none">
                   <Link
                     to={`/cursos?id=${course.id}`}
@@ -94,22 +123,23 @@ export function FeaturedCourses({ courses = [] }) {
                   >
                     {/* Imagen del Curso con altura fija */}
                     <div className="relative h-48 sm:h-52 overflow-hidden bg-gray-100 dark:bg-zinc-800 shrink-0 select-none">
-                      <img
-                        src={course.image || 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?q=80'}
-                        alt={course.title}
+                      <SmartImage
+                        src={course.image || ''}
+                        alt={course.title || 'Curso CECATI 122'}
                         loading="lazy"
                         decoding="async"
+                        imageWidth={400}
+                        sizes="(max-width: 640px) 88vw, (max-width: 1024px) 46vw, 360px"
+                        width="400"
+                        height="225"
                         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 select-none"
-                        onError={(e) => {
-                          e.target.src = 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?q=80';
-                        }}
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent pointer-events-none"></div>
 
                       {/* Insignia de Especialidad */}
-                      <span className="absolute top-3.5 left-3.5 px-3 py-1 rounded-full text-xs font-extrabold bg-cecati text-white shadow-md flex items-center gap-1.5 capitalize pointer-events-none">
-                        <i className={getCategoryIcon(course.category)}></i>
-                        <span>{getCategoryLabel(course.category)}</span>
+                      <span className="absolute top-3.5 left-3.5 px-3 py-1 rounded-full text-xs font-extrabold bg-cecati text-white shadow-md flex items-center gap-1.5 pointer-events-none">
+                        <i className={badge.icon}></i>
+                        <span>{badge.label}</span>
                       </span>
 
                       {/* Precio */}
@@ -147,11 +177,12 @@ export function FeaturedCourses({ courses = [] }) {
                     </div>
                   </Link>
                 </SwiperSlide>
-              ))}
+                );
+              })}
             </Swiper>
 
             {/* Botón Flotante Lateral Derecho (>) */}
-            {courses.length > 1 && (
+            {visibleCourses.length > 1 && (
               <button
                 type="button"
                 id="featured-next-btn"

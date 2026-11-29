@@ -1,34 +1,14 @@
-import { getCourses } from './coursesService';
-import { getAllPostsAdmin } from './postsService';
-import { getPreRegistrations } from './registrationService';
-import { getAllTestimonialsAdmin } from './testimonialsService';
-
-// Límites oficiales del Plan Gratuito Spark de Firebase
-const FIREBASE_SPARK_LIMITS = {
-  firestoreMaxBytes: 1 * 1024 * 1024 * 1024, // 1 GB en Bytes (1,073,741,824 bytes)
-  storageMaxBytes: 5 * 1024 * 1024 * 1024,   // 5 GB en Bytes (5,368,709,120 bytes)
-  dailyReads: 50000,                         // 50,000 lecturas por día
-  dailyWrites: 20000,                        // 20,000 escrituras por día
-  dailyDeletes: 20000                        // 20,000 eliminaciones por día
-};
+import { getCourses } from './coursesService.js';
+import { getAllPostsAdmin } from './postsService.js';
+import { getPreRegistrations } from './registrationService.js';
+import { getAllTestimonialsAdmin } from './testimonialsService.js';
+import { env } from '../config/env.js';
 
 /**
- * Calcula el tamaño aproximado en bytes de un objeto o cadena JSON.
+ * Formatea bytes a unidades legibles (B, KB, MB, GB).
  */
-function getByteSize(data) {
-  try {
-    const jsonString = JSON.stringify(data);
-    return new Blob([jsonString]).size;
-  } catch (e) {
-    return 0;
-  }
-}
-
-/**
- * Convierte bytes a formato legible (KB, MB, GB).
- */
-function formatBytes(bytes, decimals = 2) {
-  if (bytes === 0) return '0 Bytes';
+export function formatBytes(bytes, decimals = 2) {
+  if (!bytes || bytes === 0) return '0 Bytes';
   const k = 1024;
   const dm = decimals < 0 ? 0 : decimals;
   const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
@@ -37,82 +17,179 @@ function formatBytes(bytes, decimals = 2) {
 }
 
 /**
- * Calcula y retorna el uso estimado de almacenamiento en Firestore y Storage,
- * comparado contra las cuotas del plan Spark gratuito.
+ * Estima el tamaño aproximado en bytes de un objeto JSON en Firestore.
  */
-export async function calculateStorageUsage() {
+function estimateObjectSize(obj) {
   try {
-    // 1. Obtener colecciones
+    const str = JSON.stringify(obj);
+    return new Blob([str]).size + 32; // +32 bytes overhead estimado por documento
+  } catch {
+    return 512;
+  }
+}
+
+/**
+ * Determina si una referencia de imagen apunta a Firebase Storage (producción o emulador)
+ * o a una ruta relativa interna del bucket de Storage.
+ */
+export function isFirebaseStorageMedia(value) {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('data:') || trimmed.startsWith('/')) return false;
+
+  if (
+    trimmed.includes('firebasestorage.googleapis.com') ||
+    trimmed.includes('storage.googleapis.com') ||
+    trimmed.includes('firebasestorage.app') ||
+    trimmed.includes('/v0/b/')
+  ) {
+    return true;
+  }
+
+  return /^(courses|posts|testimonials|site)\//i.test(trimmed);
+}
+
+const FIRESTORE_LIMIT_BYTES = 1024 * 1024 * 1024; // 1 GiB (Referencia Spark)
+const STORAGE_LIMIT_BYTES = 5 * 1024 * 1024 * 1024; // 5 GiB (Referencia Spark)
+const ESTIMATED_BYTES_PER_IMAGE = 850 * 1024; // Heurística local aproximada (~850 KB/imagen)
+
+const COLLECTION_KEYS = ['courses', 'posts', 'registrations', 'testimonials'];
+
+/**
+ * Calcula una estimación local de uso de Firestore y Storage a partir de colecciones ya cargadas,
+ * sin ejecutar lecturas adicionales a Firestore.
+ */
+export function calculateStorageUsageFromData(
+  collections = {},
+  { isEmulator = Boolean(env?.useEmulators), collectionStates = null } = {}
+) {
+  const missingCollections = COLLECTION_KEYS.filter(
+    (key) => !Array.isArray(collections?.[key])
+  );
+  const loadingCollections = COLLECTION_KEYS.filter(
+    (key) => collectionStates?.[key]?.loading === true
+  );
+  const errorCollections = COLLECTION_KEYS.filter(
+    (key) => Boolean(collectionStates?.[key]?.error)
+  );
+
+  const isLoading = loadingCollections.length > 0;
+  const hasErrors = errorCollections.length > 0;
+  const isPartial = missingCollections.length > 0 || isLoading || hasErrors;
+  const isComplete = !isPartial;
+
+  const safeCourses = Array.isArray(collections?.courses) ? collections.courses : [];
+  const safePosts = Array.isArray(collections?.posts) ? collections.posts : [];
+  const safeRegistrations = Array.isArray(collections?.registrations) ? collections.registrations : [];
+  const safeTestimonials = Array.isArray(collections?.testimonials) ? collections.testimonials : [];
+
+  let firestoreBytes = 0;
+  let uploadedImagesCount = 0;
+
+  safeCourses.forEach((c) => {
+    firestoreBytes += estimateObjectSize(c);
+    if (isFirebaseStorageMedia(c?.image)) uploadedImagesCount += 1;
+  });
+
+  safePosts.forEach((p) => {
+    firestoreBytes += estimateObjectSize(p);
+    // featuredImage es el campo principal de portada; image se mantiene por compatibilidad sin doble conteo.
+    const postMediaRef = isFirebaseStorageMedia(p?.featuredImage)
+      ? p.featuredImage.trim()
+      : (isFirebaseStorageMedia(p?.image) ? p.image.trim() : null);
+    if (postMediaRef) uploadedImagesCount += 1;
+  });
+
+  safeRegistrations.forEach((r) => {
+    firestoreBytes += estimateObjectSize(r);
+  });
+
+  safeTestimonials.forEach((t) => {
+    firestoreBytes += estimateObjectSize(t);
+    if (isFirebaseStorageMedia(t?.avatar)) uploadedImagesCount += 1;
+  });
+
+  const estimatedStorageBytes = uploadedImagesCount * ESTIMATED_BYTES_PER_IMAGE;
+
+  return {
+    isEstimate: true,
+    isPartial,
+    isComplete,
+    isLoading,
+    hasErrors,
+    missingCollections,
+    loadingCollections,
+    errorCollections,
+    estimateMethod: 'local_heuristic',
+    environment: isEmulator ? 'emulator' : 'production',
+    environmentLabel: isEmulator ? 'Emulador Local' : 'Firebase Producción',
+    firestore: {
+      bytes: firestoreBytes,
+      formatted: formatBytes(firestoreBytes),
+      limitBytes: FIRESTORE_LIMIT_BYTES,
+      limitFormatted: '1 GB',
+      usedPercentage: ((firestoreBytes / FIRESTORE_LIMIT_BYTES) * 100).toFixed(4),
+      remainingFormatted: formatBytes(Math.max(0, FIRESTORE_LIMIT_BYTES - firestoreBytes)),
+      isEstimate: true,
+      counts: {
+        courses: safeCourses.length,
+        posts: safePosts.length,
+        registrations: safeRegistrations.length,
+        testimonials: safeTestimonials.length,
+        totalDocs:
+          safeCourses.length +
+          safePosts.length +
+          safeRegistrations.length +
+          safeTestimonials.length,
+      },
+    },
+    storage: {
+      bytes: estimatedStorageBytes,
+      formatted: formatBytes(estimatedStorageBytes),
+      limitBytes: STORAGE_LIMIT_BYTES,
+      limitFormatted: '5 GB',
+      usedPercentage: ((estimatedStorageBytes / STORAGE_LIMIT_BYTES) * 100).toFixed(4),
+      remainingFormatted: formatBytes(Math.max(0, STORAGE_LIMIT_BYTES - estimatedStorageBytes)),
+      imageCount: uploadedImagesCount,
+      estimatedBytesPerImage: ESTIMATED_BYTES_PER_IMAGE,
+      isEstimate: true,
+    },
+    plan: {
+      name: 'Spark Plan (Gratuito)',
+      dailyReads: 'No disponible (ref. 50,000 / día)',
+      dailyWrites: 'No disponible (ref. 20,000 / día)',
+      dailyDownloads: 'No disponible (ref. 1 GB / día)',
+      telemetryAvailable: false,
+    },
+  };
+}
+
+/**
+ * Calcula estadísticas de almacenamiento.
+ * Reutiliza colecciones precargadas si están completas; solo consulta las faltantes si se invoca de forma aislada.
+ */
+export async function calculateStorageUsage(preloaded = {}) {
+  try {
+    const hasCourses = Array.isArray(preloaded?.courses);
+    const hasPosts = Array.isArray(preloaded?.posts);
+    const hasRegistrations = Array.isArray(preloaded?.registrations);
+    const hasTestimonials = Array.isArray(preloaded?.testimonials);
+
+    if (hasCourses && hasPosts && hasRegistrations && hasTestimonials) {
+      return calculateStorageUsageFromData(preloaded);
+    }
+
     const [courses, posts, registrations, testimonials] = await Promise.all([
-      getCourses('todos').catch(() => []),
-      getAllPostsAdmin().catch(() => []),
-      getPreRegistrations().catch(() => []),
-      getAllTestimonialsAdmin().catch(() => [])
+      hasCourses ? Promise.resolve(preloaded.courses) : getCourses('todos').catch(() => []),
+      hasPosts ? Promise.resolve(preloaded.posts) : getAllPostsAdmin().catch(() => []),
+      hasRegistrations ? Promise.resolve(preloaded.registrations) : getPreRegistrations().catch(() => []),
+      hasTestimonials ? Promise.resolve(preloaded.testimonials) : getAllTestimonialsAdmin().catch(() => []),
     ]);
 
-    // 2. Calcular tamaño total de Firestore (documentos en texto JSON)
-    const coursesBytes = getByteSize(courses);
-    const postsBytes = getByteSize(posts);
-    const registrationsBytes = getByteSize(registrations);
-    const testimonialsBytes = getByteSize(testimonials);
-
-    const totalFirestoreBytes = coursesBytes + postsBytes + registrationsBytes + testimonialsBytes;
-
-    // 3. Estimar almacenamiento en Firebase Storage de imágenes subidas
-    // Contamos las imágenes que están almacenadas en Firebase Storage (que contienen firebasestorage.googleapis.com)
-    let uploadedImagesCount = 0;
-    const allItems = [...courses, ...posts, ...testimonials];
-    allItems.forEach(item => {
-      const img = item.image || item.featuredImage || item.avatar || '';
-      if (img.includes('firebasestorage.googleapis.com')) {
-        uploadedImagesCount++;
-      }
-    });
-
-    // Estimación promedio de 850 KB por imagen optimizada subida
-    const estimatedImageBytes = uploadedImagesCount * (850 * 1024);
-
-    // 4. Porcentajes de uso contra los límites del plan Spark
-    const firestoreUsedPercent = (totalFirestoreBytes / FIREBASE_SPARK_LIMITS.firestoreMaxBytes) * 100;
-    const storageUsedPercent = (estimatedImageBytes / FIREBASE_SPARK_LIMITS.storageMaxBytes) * 100;
-
-    const remainingFirestoreBytes = Math.max(0, FIREBASE_SPARK_LIMITS.firestoreMaxBytes - totalFirestoreBytes);
-    const remainingStorageBytes = Math.max(0, FIREBASE_SPARK_LIMITS.storageMaxBytes - estimatedImageBytes);
-
-    return {
-      firestore: {
-        bytes: totalFirestoreBytes,
-        formatted: formatBytes(totalFirestoreBytes),
-        limitFormatted: '1 GB',
-        usedPercentage: firestoreUsedPercent.toFixed(4),
-        remainingFormatted: formatBytes(remainingFirestoreBytes),
-        counts: {
-          courses: courses.length,
-          posts: posts.length,
-          registrations: registrations.length,
-          testimonials: testimonials.length,
-          totalDocs: courses.length + posts.length + registrations.length + testimonials.length
-        }
-      },
-      storage: {
-        bytes: estimatedImageBytes,
-        formatted: formatBytes(estimatedImageBytes),
-        limitFormatted: '5 GB',
-        usedPercentage: storageUsedPercent.toFixed(2),
-        remainingFormatted: formatBytes(remainingStorageBytes),
-        imageCount: uploadedImagesCount
-      },
-      plan: {
-        name: 'Spark (Plan Gratuito Oficial)',
-        maxFirestore: '1 GB (1,024 MB)',
-        maxStorage: '5 GB (5,120 MB)',
-        dailyReads: '50,000 lecturas / día',
-        dailyWrites: '20,000 escrituras / día',
-        dailyDownloads: '1 GB transferencia / día'
-      }
-    };
+    return calculateStorageUsageFromData({ courses, posts, registrations, testimonials });
   } catch (error) {
-    console.error("Error al calcular el almacenamiento:", error);
+    console.error('Error calculando cuotas de Firebase:', error);
     return null;
   }
 }

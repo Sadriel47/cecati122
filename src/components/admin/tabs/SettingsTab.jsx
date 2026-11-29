@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useSiteConfig } from '../../../context/SiteConfigContext';
-import { getCleanWhatsAppNumber } from '../../../services/siteConfigService';
+import { getCleanWhatsAppNumber, validateSiteConfigPayload } from '../../../services/siteConfigService';
 
 export function SettingsTab({ showToast }) {
-  const { config, updateConfig } = useSiteConfig();
+  const { config, configStatus, configError, updateConfig } = useSiteConfig();
 
   const [formData, setFormData] = useState({
     whatsapp: '',
@@ -23,6 +23,8 @@ export function SettingsTab({ showToast }) {
   });
 
   const [saving, setSaving] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [saveError, setSaveError] = useState(null);
 
   useEffect(() => {
     if (config) {
@@ -36,9 +38,9 @@ export function SettingsTab({ showToast }) {
         tiktok: config.tiktok || '',
         address: config.address || '',
         schedule: config.schedule || '',
-        bankName: config.bankName || 'BANORTE',
-        bankAccountHolder: config.bankAccountHolder || 'CECATI 122',
-        bankAccountNumber: config.bankAccountNumber || '1056897860',
+        bankName: config.bankName || '',
+        bankAccountHolder: config.bankAccountHolder || '',
+        bankAccountNumber: config.bankAccountNumber || '',
         bankClabe: config.bankClabe || '',
       });
     }
@@ -46,6 +48,8 @@ export function SettingsTab({ showToast }) {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    setFieldErrors((prev) => (prev[name] ? { ...prev, [name]: undefined } : prev));
+    setSaveError(null);
     // Si es CLABE, podemos filtrar solo dígitos hasta 18 caracteres
     if (name === 'bankClabe') {
       const sanitized = value.replace(/\D/g, '').slice(0, 18);
@@ -57,13 +61,28 @@ export function SettingsTab({ showToast }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
+
+    const validation = validateSiteConfigPayload(formData);
+    if (!validation.isValid) {
+      setFieldErrors(validation.fieldErrors);
+      setSaveError(validation.errors[0]);
+      if (showToast) showToast(validation.errors[0], 'error');
+      return;
+    }
+
+    setFieldErrors({});
+    setSaveError(null);
     setSaving(true);
     try {
       await updateConfig(formData);
-      if (showToast) showToast(' Configuración y datos bancarios guardados exitosamente');
+      if (showToast) showToast('Configuración y datos bancarios guardados exitosamente');
     } catch (err) {
       console.error('Error al guardar la configuración:', err);
-      if (showToast) showToast(' Error al guardar los cambios en la base de datos', 'error');
+      const msg = err?.message || 'Error al guardar los cambios en la base de datos';
+      if (err?.fieldErrors) setFieldErrors(err.fieldErrors);
+      setSaveError(msg);
+      if (showToast) showToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -73,6 +92,35 @@ export function SettingsTab({ showToast }) {
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-3xl p-6 sm:p-8 shadow-xl border border-gray-100 dark:border-gray-700 space-y-8 animate-fade-in">
+      {/* Aviso explícito si settings/contact no existe o falló su lectura */}
+      {configStatus === 'missing' && (
+        <div
+          role="alert"
+          className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800/60 flex items-start gap-3 text-amber-900 dark:text-amber-200"
+        >
+          <i className="ri-error-warning-line text-xl text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"></i>
+          <div className="text-xs sm:text-sm space-y-1">
+            <p className="font-extrabold">Configuración institucional aún no creada en Firestore</p>
+            <p className="opacity-90">
+              El documento <code className="font-mono font-bold">settings/contact</code> no existe todavía. El sitio público ocultará los datos no configurados hasta que completes y guardes este formulario.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {configStatus === 'error' && (
+        <div
+          role="alert"
+          className="p-4 rounded-2xl bg-red-50 dark:bg-red-950/30 border border-red-300 dark:border-red-800/60 flex items-start gap-3 text-red-900 dark:text-red-200"
+        >
+          <i className="ri-close-circle-line text-xl text-red-600 dark:text-red-400 shrink-0 mt-0.5"></i>
+          <div className="text-xs sm:text-sm space-y-1">
+            <p className="font-extrabold">Error al consultar la configuración en Firestore</p>
+            <p className="opacity-90">{configError || 'No se pudo leer settings/contact. Verifica tu sesión o conexión.'}</p>
+          </div>
+        </div>
+      )}
+
       {/* Header del apartado */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-gray-100 dark:border-gray-700">
         <div>
@@ -89,7 +137,8 @@ export function SettingsTab({ showToast }) {
         </div>
 
         <button
-          onClick={handleSubmit}
+          type="submit"
+          form="site-settings-form"
           disabled={saving}
           className="px-6 py-3.5 rounded-2xl bg-cecati hover:bg-cecati-hover text-white font-extrabold text-sm shadow-xl shadow-red-900/30 hover:shadow-red-900/50 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
         >
@@ -107,7 +156,17 @@ export function SettingsTab({ showToast }) {
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-8">
+      {saveError && (
+        <div
+          role="alert"
+          className="p-4 rounded-2xl bg-red-50 dark:bg-red-950/30 border border-red-300 dark:border-red-800/60 flex items-start gap-3 text-red-900 dark:text-red-200 text-xs sm:text-sm"
+        >
+          <i className="ri-error-warning-line text-lg text-red-600 dark:text-red-400 shrink-0 mt-0.5"></i>
+          <p className="font-bold">{saveError}</p>
+        </div>
+      )}
+
+      <form id="site-settings-form" onSubmit={handleSubmit} className="space-y-8">
         {/* NUEVA SECCIÓN: Información de Cuenta Bancaria para Pagos */}
         <div className="p-6 rounded-3xl bg-gradient-to-br from-red-50/70 via-rose-50/40 to-white dark:from-red-950/30 dark:via-gray-800 dark:to-gray-800 border-2 border-red-200/80 dark:border-red-900/50 space-y-6 shadow-sm">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-red-100 dark:border-red-900/40">
@@ -215,9 +274,14 @@ export function SettingsTab({ showToast }) {
                   onChange={handleChange}
                   maxLength={18}
                   placeholder="Ej: 072680010568978602 (18 dígitos)"
-                  className="w-full pl-10 pr-4 py-3 rounded-xl bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 text-sm font-mono font-bold text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cecati tracking-wider"
+                  className={`w-full pl-10 pr-4 py-3 rounded-xl bg-white dark:bg-gray-700 border text-sm font-mono font-bold text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cecati tracking-wider ${
+                    fieldErrors.bankClabe ? 'border-red-500' : 'border-gray-300 dark:border-gray-600'
+                  }`}
                 />
               </div>
+              {fieldErrors.bankClabe && (
+                <p className="text-[11px] font-bold text-red-600 dark:text-red-400 mt-1">{fieldErrors.bankClabe}</p>
+              )}
               <span className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 block">
                 Clave estandarizada de 18 dígitos para transferencias electrónicas SPEI desde cualquier banco o app móvil.
               </span>
@@ -252,7 +316,7 @@ export function SettingsTab({ showToast }) {
               </div>
               <div className="text-[11px] text-red-100 flex items-center gap-1.5 pt-0.5">
                 <i className="ri-shield-check-line"></i>
-                <span>Titular: <strong>{formData.bankAccountHolder || 'CECATI 122'}</strong></span>
+                <span>Titular: <strong>{formData.bankAccountHolder || 'Sin especificar'}</strong></span>
               </div>
             </div>
           </div>

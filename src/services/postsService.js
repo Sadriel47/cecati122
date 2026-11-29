@@ -9,18 +9,109 @@ import {
   query, 
   where, 
   orderBy, 
+  limit,
   serverTimestamp 
 } from 'firebase/firestore';
-import { 
-  ref, 
-  uploadBytes, 
-  getDownloadURL, 
-  deleteObject 
-} from 'firebase/storage';
-import { db, storage } from '../firebase/config';
-import { compressImage } from '../utils/imageCompressor';
+import { db } from '../firebase/config.js';
+import { getFirebaseStorageContext } from '../firebase/storage.js';
+import { compressImage } from '../utils/imageCompressor.js';
+import { isFirebaseStorageUrlOrPath } from '../utils/storageUtils.js';
+import { validateCourseImageFile } from '../utils/imageUtils.js';
 
 const POSTS_COLLECTION = 'posts';
+
+let postsCache = {};
+let postsCacheTimestamps = {};
+let inFlightPosts = {};
+let inFlightPostLookups = {};
+const CACHE_TTL_MS = 12 * 60 * 1000;
+const ADMIN_CACHE_TTL_MS = 5 * 60 * 1000;
+
+let adminPostsCache = null;
+let adminPostsTimestamp = 0;
+let inFlightAdminPosts = null;
+let adminPostsEpoch = 0;
+
+export function clearAdminPostsCache() {
+  adminPostsCache = null;
+  adminPostsTimestamp = 0;
+  inFlightAdminPosts = null;
+  adminPostsEpoch += 1;
+}
+
+export function clearPostsCache() {
+  postsCache = {};
+  postsCacheTimestamps = {};
+  inFlightPosts = {};
+  inFlightPostLookups = {};
+  clearAdminPostsCache();
+}
+
+function isPostsCacheFresh(cacheKey, now = Date.now()) {
+  return Boolean(postsCache[cacheKey] && postsCacheTimestamps[cacheKey] && (now - postsCacheTimestamps[cacheKey] < CACHE_TTL_MS));
+}
+
+function findPublishedPostInCache(idOrSlug, now = Date.now()) {
+  if (!idOrSlug) return null;
+  const target = String(idOrSlug);
+  const candidateKeys = ['public_todas', ...Object.keys(postsCache).filter((k) => k !== 'public_todas' && k.startsWith('public_'))];
+
+  for (const key of candidateKeys) {
+    if (!isPostsCacheFresh(key, now)) continue;
+    const match = postsCache[key].find(
+      (post) => post && post.status === 'published' && (String(post.id) === target || String(post.slug) === target)
+    );
+    if (match) {
+      return match;
+    }
+  }
+  return null;
+}
+
+export function slugifyPostTitle(title = '') {
+  const normalized = String(title || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return normalized || `noticia-${Date.now()}`;
+}
+
+export async function ensureUniquePostSlug(rawSlug, excludeId = null, { rejectOnDuplicate = false } = {}, deps = {}) {
+  const {
+    firestoreDb = db,
+    collectionFn = collection,
+    queryFn = query,
+    whereFn = where,
+    getDocsFn = getDocs,
+  } = deps;
+
+  const baseSlug = slugifyPostTitle(rawSlug);
+  const postsRef = collectionFn(firestoreDb, POSTS_COLLECTION);
+
+  const isTaken = async (candidate) => {
+    const q = queryFn(postsRef, whereFn('slug', '==', candidate));
+    const snap = await getDocsFn(q);
+    return snap.docs.some((d) => d.id !== excludeId);
+  };
+
+  if (!(await isTaken(baseSlug))) {
+    return baseSlug;
+  }
+
+  if (rejectOnDuplicate) {
+    throw new Error(`El slug "${baseSlug}" ya está en uso por otra noticia.`);
+  }
+
+  for (let i = 2; i <= 50; i += 1) {
+    const candidate = `${baseSlug}-${i}`;
+    if (!(await isTaken(candidate))) {
+      return candidate;
+    }
+  }
+  return `${baseSlug}-${Date.now()}`;
+}
 
 export const defaultPosts = [];
 
@@ -29,20 +120,36 @@ export async function seedDefaultPostsToFirestore() {
 }
 
 /**
- * Sube una imagen de portada para noticia a Firebase Storage
+ * Sube una imagen de portada para noticia a Firebase Storage tras validar tipo y tamaño.
  */
-export async function uploadPostImage(file) {
+export async function uploadPostImage(file, deps = {}) {
   if (!file) return { url: '', path: '' };
 
-  // Optimizar imagen antes de subir
-  const optimizedFile = await compressImage(file);
-  const timestamp = Date.now();
-  const cleanFileName = optimizedFile.name.replace(/[^a-zA-Z0-9.-]/g, '_');
-  const storagePath = `posts/${timestamp}_${cleanFileName}`;
-  const storageRef = ref(storage, storagePath);
+  const fileCheck = validateCourseImageFile(file);
+  if (!fileCheck.isValid) {
+    throw new Error(fileCheck.error);
+  }
 
-  const snapshot = await uploadBytes(storageRef, optimizedFile);
-  const downloadUrl = await getDownloadURL(snapshot.ref);
+  const needsDynamicStorage = !deps.storageInstance || !deps.refFn || !deps.uploadBytesFn || !deps.getDownloadURLFn;
+  const storageCtx = needsDynamicStorage ? await getFirebaseStorageContext() : null;
+
+  const {
+    storageInstance = storageCtx?.storage,
+    compressFn = compressImage,
+    refFn = storageCtx?.ref,
+    uploadBytesFn = storageCtx?.uploadBytes,
+    getDownloadURLFn = storageCtx?.getDownloadURL,
+  } = deps;
+
+  // Optimizar imagen antes de subir
+  const optimizedFile = await compressFn(file);
+  const timestamp = Date.now();
+  const cleanFileName = (optimizedFile.name || file.name || 'post.jpg').replace(/[^a-zA-Z0-9.-]/g, '_');
+  const storagePath = `posts/${timestamp}_${cleanFileName}`;
+  const storageRef = refFn(storageInstance, storagePath);
+
+  const snapshot = await uploadBytesFn(storageRef, optimizedFile);
+  const downloadUrl = await getDownloadURLFn(snapshot.ref);
 
   return {
     url: downloadUrl,
@@ -51,36 +158,72 @@ export async function uploadPostImage(file) {
 }
 
 /**
- * Elimina una imagen de noticia de Firebase Storage
+ * Elimina una imagen de noticia de Firebase Storage (ignora URLs externas).
  */
-export async function deletePostImage(storagePathOrUrl) {
-  if (!storagePathOrUrl) return;
+export async function deletePostImage(storagePathOrUrl, deps = {}) {
+  if (!isFirebaseStorageUrlOrPath(storagePathOrUrl, 'posts')) {
+    return { deleted: false };
+  }
+
+  const needsDynamicStorage = !deps.storageInstance || !deps.refFn || !deps.deleteObjectFn;
+  const storageCtx = needsDynamicStorage ? await getFirebaseStorageContext() : null;
+
+  const {
+    storageInstance = storageCtx?.storage,
+    refFn = storageCtx?.ref,
+    deleteObjectFn = storageCtx?.deleteObject,
+  } = deps;
 
   try {
-    const imageRef = ref(storage, storagePathOrUrl);
-    await deleteObject(imageRef);
+    const imageRef = refFn(storageInstance, storagePathOrUrl);
+    await deleteObjectFn(imageRef);
+    return { deleted: true };
   } catch (err) {
-    console.warn("No se pudo eliminar la imagen de la noticia de Storage:", err.message);
+    if (err?.code === 'storage/object-not-found') {
+      return { deleted: false };
+    }
+    const warning = `No se pudo limpiar la imagen de la noticia en Storage: ${err?.message || 'error desconocido'}`;
+    console.warn(warning);
+    return { deleted: false, warning };
   }
 }
 
 /**
- * Obtiene todas las noticias publicadas para la vista pública
+ * Obtiene todas las noticias publicadas para la vista pública (con caché TTL).
+ * Propaga errores de Firestore en lugar de devolver [].
  */
-export async function getPosts(category = 'todas') {
-  try {
-    const postsRef = collection(db, POSTS_COLLECTION);
-    const querySnapshot = await getDocs(postsRef);
+export async function getPosts(category = 'todas', deps = {}) {
+  const cat = (category || 'todas').trim().toLowerCase();
+  const cacheKey = `public_${cat}`;
+  const useCache = !deps.getDocsFn || deps.useCache === true;
+  const now = Date.now();
+
+  if (useCache && isPostsCacheFresh(cacheKey, now)) {
+    return postsCache[cacheKey];
+  }
+
+  if (useCache && inFlightPosts[cacheKey]) {
+    return inFlightPosts[cacheKey];
+  }
+
+  const {
+    firestoreDb = db,
+    collectionFn = collection,
+    queryFn = query,
+    whereFn = where,
+    getDocsFn = getDocs,
+  } = deps;
+
+  const executeQuery = async () => {
+    const postsRef = collectionFn(firestoreDb, POSTS_COLLECTION);
+    const q = queryFn(postsRef, whereFn('status', '==', 'published'));
+    const querySnapshot = await getDocsFn(q);
     const posts = [];
-    const cat = (category || 'todas').trim().toLowerCase();
 
     querySnapshot.forEach((snap) => {
       const data = snap.data();
-      // Incluye la noticia si su estado no es explícitamente borrador
-      if (data.status !== 'draft') {
-        if (!cat || cat === 'todas' || cat === 'todos' || (data.category && data.category.toLowerCase() === cat)) {
-          posts.push({ id: snap.id, ...data });
-        }
+      if (!cat || cat === 'todas' || cat === 'todos' || (data.category && data.category.toLowerCase() === cat)) {
+        posts.push({ id: snap.id, ...data });
       }
     });
 
@@ -92,20 +235,62 @@ export async function getPosts(category = 'todas') {
       return new Date(dateB) - new Date(dateA);
     });
 
+    if (useCache) {
+      postsCache[cacheKey] = posts;
+      postsCacheTimestamps[cacheKey] = Date.now();
+    }
+
     return posts;
-  } catch (error) {
-    console.error("Error al obtener noticias desde Firestore:", error);
-    return [];
+  };
+
+  if (!useCache) {
+    return executeQuery();
   }
+
+  const promise = executeQuery().finally(() => {
+    if (inFlightPosts[cacheKey] === promise) {
+      delete inFlightPosts[cacheKey];
+    }
+  });
+  inFlightPosts[cacheKey] = promise;
+  return promise;
 }
 
 /**
- * Obtiene todas las noticias para el panel de administración
+ * Obtiene todas las noticias para el panel de administración.
+ * Propaga errores de Firestore en lugar de devolver [].
  */
-export async function getAllPostsAdmin() {
-  try {
-    const postsRef = collection(db, POSTS_COLLECTION);
-    const querySnapshot = await getDocs(postsRef);
+export async function getAllPostsAdmin(deps = {}) {
+  const {
+    forceRefresh = false,
+    firestoreDb = db,
+    collectionFn = collection,
+    getDocsFn = getDocs,
+  } = deps;
+
+  const useCache = !deps.getDocsFn || deps.useCache === true;
+  const now = Date.now();
+
+  if (useCache && !forceRefresh) {
+    if (adminPostsCache && adminPostsTimestamp && (now - adminPostsTimestamp < ADMIN_CACHE_TTL_MS)) {
+      return adminPostsCache;
+    }
+    if (inFlightAdminPosts) {
+      return inFlightAdminPosts;
+    }
+  }
+
+  if (useCache && forceRefresh) {
+    adminPostsEpoch += 1;
+    adminPostsCache = null;
+    adminPostsTimestamp = 0;
+  }
+
+  const requestEpoch = adminPostsEpoch;
+
+  const executeQuery = async () => {
+    const postsRef = collectionFn(firestoreDb, POSTS_COLLECTION);
+    const querySnapshot = await getDocsFn(postsRef);
     const posts = [];
     querySnapshot.forEach((snap) => {
       posts.push({ id: snap.id, ...snap.data() });
@@ -117,117 +302,265 @@ export async function getAllPostsAdmin() {
       return new Date(b.publishedAt || b.createdAt) - new Date(a.publishedAt || a.createdAt);
     });
 
+    if (useCache && requestEpoch === adminPostsEpoch) {
+      adminPostsCache = posts;
+      adminPostsTimestamp = Date.now();
+    }
+
     return posts;
-  } catch (error) {
-    console.warn("Error cargando noticias en modo admin:", error);
-    return [];
+  };
+
+  if (!useCache) {
+    return executeQuery();
   }
+
+  const promise = executeQuery().finally(() => {
+    if (inFlightAdminPosts === promise) {
+      inFlightAdminPosts = null;
+    }
+  });
+  inFlightAdminPosts = promise;
+  return promise;
 }
 
 /**
- * Obtiene una noticia por ID o por Slug
+ * Obtiene una noticia por ID o por Slug.
+ * Cuando `includeDrafts === false`, consulta primero la caché pública vigente y deduplica solicitudes simultáneas.
  */
-export async function getPostByIdOrSlug(idOrSlug) {
-  try {
-    if (db) {
-      const docRef = doc(db, POSTS_COLLECTION, idOrSlug);
-      const docSnap = await getDoc(docRef);
+export async function getPostByIdOrSlug(idOrSlug, { includeDrafts = false } = {}, deps = {}) {
+  if (!idOrSlug) return null;
 
-      if (docSnap.exists()) {
-        return { id: docSnap.id, ...docSnap.data() };
+  const useCache = (!deps.getDocsFn && !deps.getDocFn) || deps.useCache === true;
+  const now = Date.now();
+
+  if (useCache && !includeDrafts) {
+    const cached = findPublishedPostInCache(idOrSlug, now);
+    if (cached) {
+      return cached;
+    }
+  }
+
+  const lookupKey = `${String(idOrSlug)}_${Boolean(includeDrafts)}`;
+  if (useCache && inFlightPostLookups[lookupKey]) {
+    return inFlightPostLookups[lookupKey];
+  }
+
+  const {
+    firestoreDb = db,
+    docFn = doc,
+    getDocFn = getDoc,
+    collectionFn = collection,
+    queryFn = query,
+    whereFn = where,
+    limitFn = limit,
+    getDocsFn = getDocs,
+  } = deps;
+
+  const executeLookup = async () => {
+    try {
+      if (firestoreDb) {
+        if (useCache && !includeDrafts && inFlightPosts.public_todas) {
+          try {
+            await inFlightPosts.public_todas;
+            const resolvedFromInFlight = findPublishedPostInCache(idOrSlug, Date.now());
+            if (resolvedFromInFlight) {
+              return resolvedFromInFlight;
+            }
+          } catch {
+            // Si falla la carga general, continuar con búsqueda individual en Firestore
+          }
+        }
+
+        const docRef = docFn(firestoreDb, POSTS_COLLECTION, idOrSlug);
+        try {
+          const docSnap = await getDocFn(docRef);
+          if (docSnap.exists()) {
+            const data = docSnap.data();
+            if (includeDrafts || data.status === 'published') {
+              return { id: docSnap.id, ...data };
+            }
+            return null;
+          }
+        } catch (err) {
+          const isPermissionDenied = err?.code === 'permission-denied' || /permission-denied/i.test(String(err?.message || ''));
+          if (!isPermissionDenied) {
+            throw err;
+          }
+          // Si getDoc fue denegado (doc inexistente o borrador consultado por ID), continuar únicamente con slugQuery filtrada por published
+        }
+
+        const postsRef = collectionFn(firestoreDb, POSTS_COLLECTION);
+        const slugQuery = includeDrafts
+          ? queryFn(postsRef, whereFn('slug', '==', idOrSlug), limitFn(1))
+          : queryFn(postsRef, whereFn('status', '==', 'published'), whereFn('slug', '==', idOrSlug), limitFn(1));
+        const querySnapshot = await getDocsFn(slugQuery);
+
+        if (!querySnapshot.empty) {
+          const snap = querySnapshot.docs[0];
+          return { id: snap.id, ...snap.data() };
+        }
       }
 
-      const postsRef = collection(db, POSTS_COLLECTION);
-      const querySnapshot = await getDocs(postsRef);
-      let found = null;
-      querySnapshot.forEach((snap) => {
-        const data = snap.data();
-        if (snap.id === idOrSlug || data.slug === idOrSlug) {
-          found = { id: snap.id, ...data };
-        }
-      });
-
-      if (found) return found;
+      return null;
+    } catch (error) {
+      console.error("Error al obtener noticia:", error);
+      throw error;
     }
+  };
 
-    return null;
-  } catch (error) {
-    console.error("Error al obtener noticia:", error);
-    return null;
+  if (!useCache) {
+    return executeLookup();
   }
+
+  const promise = executeLookup().finally(() => {
+    if (inFlightPostLookups[lookupKey] === promise) {
+      delete inFlightPostLookups[lookupKey];
+    }
+  });
+  inFlightPostLookups[lookupKey] = promise;
+  return promise;
 }
 
 /**
- * Guarda (crea o actualiza) una noticia en Firestore
+ * Guarda (crea o actualiza) una noticia en Firestore preservando slug existente
+ * y limpiando la imagen anterior en Storage solo tras confirmar Firestore.
  */
-export async function savePost(postData, imageFile = null) {
-  try {
-    let imageUrl = postData.featuredImage || '';
+export async function savePost(postData, imageFile = null, deps = {}) {
+  const {
+    firestoreDb = db,
+    docFn = doc,
+    getDocFn = getDoc,
+    updateDocFn = updateDoc,
+    addDocFn = addDoc,
+    collectionFn = collection,
+    serverTimestampFn = serverTimestamp,
+    uploadImageFn = (file) => uploadPostImage(file, deps),
+    deleteImageFn = (url) => deletePostImage(url, deps),
+  } = deps;
 
-    if (imageFile) {
-      const uploadResult = await uploadPostImage(imageFile);
-      imageUrl = uploadResult.url;
+  const title = String(postData.title || '').trim();
+  if (!title) {
+    throw new Error('El título de la noticia es obligatorio.');
+  }
+
+  let existingData = null;
+  if (postData.id) {
+    const existingSnap = await getDocFn(docFn(firestoreDb, POSTS_COLLECTION, postData.id));
+    if (existingSnap.exists()) {
+      existingData = existingSnap.data();
     }
+  }
 
-    const payload = {
-      title: postData.title,
-      slug: postData.slug || postData.title.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-      excerpt: postData.excerpt || '',
-      content: postData.content || '',
-      category: postData.category || 'Noticias Generales',
-      featuredImage: imageUrl,
-      author: postData.author || 'Dirección CECATI 122',
-      status: postData.status || 'published',
-      pinned: !!postData.pinned,
-      publishedAt: postData.publishedAt || new Date().toISOString().split('T')[0],
-      tags: postData.tags || [],
-      updatedAt: serverTimestamp(),
-    };
+  const previousImageUrl = postData.previousImage ?? existingData?.featuredImage ?? '';
 
-    if (postData.id) {
-      const docRef = doc(db, POSTS_COLLECTION, postData.id);
-      await updateDoc(docRef, payload);
-      return { id: postData.id, ...payload };
+  // Resolver slug: conservar existente al editar título; validar unicidad si es nuevo o editado explícitamente
+  let resolvedSlug;
+  const requestedSlug = typeof postData.slug === 'string' ? postData.slug.trim() : '';
+  if (postData.id && existingData?.slug) {
+    if (!requestedSlug || requestedSlug === existingData.slug) {
+      resolvedSlug = existingData.slug;
     } else {
-      payload.createdAt = serverTimestamp();
-      const docRef = await addDoc(collection(db, POSTS_COLLECTION), payload);
-      return { id: docRef.id, ...payload };
+      resolvedSlug = await ensureUniquePostSlug(requestedSlug, postData.id, { rejectOnDuplicate: true }, deps);
     }
+  } else if (requestedSlug) {
+    resolvedSlug = await ensureUniquePostSlug(requestedSlug, postData.id || null, { rejectOnDuplicate: true }, deps);
+  } else {
+    resolvedSlug = await ensureUniquePostSlug(title, postData.id || null, { rejectOnDuplicate: false }, deps);
+  }
+
+  let uploadedResult = null;
+  let imageUrl = typeof postData.featuredImage === 'string' ? postData.featuredImage.trim() : '';
+  if (imageFile) {
+    uploadedResult = await uploadImageFn(imageFile);
+    imageUrl = uploadedResult.url;
+  }
+
+  const payload = {
+    title,
+    slug: resolvedSlug,
+    excerpt: postData.excerpt || '',
+    content: postData.content || '',
+    category: postData.category || 'Noticias Generales',
+    featuredImage: imageUrl,
+    author: postData.author || 'Dirección CECATI 122',
+    status: postData.status || 'published',
+    pinned: !!postData.pinned,
+    publishedAt: postData.publishedAt || new Date().toISOString().split('T')[0],
+    tags: postData.tags || [],
+    updatedAt: serverTimestampFn(),
+  };
+
+  let savedResult;
+  try {
+    if (postData.id) {
+      const docRef = docFn(firestoreDb, POSTS_COLLECTION, postData.id);
+      await updateDocFn(docRef, payload);
+      savedResult = { id: postData.id, ...payload };
+    } else {
+      payload.createdAt = serverTimestampFn();
+      const docRef = await addDocFn(collectionFn(firestoreDb, POSTS_COLLECTION), payload);
+      savedResult = { id: docRef.id, ...payload };
+    }
+    clearPostsCache();
   } catch (error) {
+    if (uploadedResult?.path) {
+      await deleteImageFn(uploadedResult.path).catch(() => {});
+    }
     console.error("Error al guardar noticia en Firestore:", error);
     throw error;
   }
+
+  if (
+    postData.id &&
+    previousImageUrl &&
+    previousImageUrl !== imageUrl &&
+    isFirebaseStorageUrlOrPath(previousImageUrl, 'posts')
+  ) {
+    const cleanup = await deleteImageFn(previousImageUrl);
+    if (cleanup?.warning) {
+      savedResult.storageCleanupWarning = cleanup.warning;
+    }
+  }
+
+  return savedResult;
 }
 
 /**
- * Elimina una noticia de Firestore
+ * Elimina una noticia de Firestore y posteriormente limpia su imagen en Storage.
  */
-/**
- * Elimina una noticia de Firestore
- */
-export async function deletePost(id, imageUrl = null) {
+export async function deletePost(id, imageUrl = null, deps = {}) {
+  const {
+    firestoreDb = db,
+    docFn = doc,
+    getDocFn = getDoc,
+    deleteDocFn = deleteDoc,
+    deleteImageFn = (url) => deletePostImage(url, deps),
+  } = deps;
+
   try {
-    const docRef = doc(db, POSTS_COLLECTION, id);
-    const docSnap = await getDoc(docRef);
+    const docRef = docFn(firestoreDb, POSTS_COLLECTION, id);
     let urlToDelete = imageUrl;
 
-    if (docSnap.exists()) {
-      const data = docSnap.data();
-      // Verificar si contiene featuredImage, imageUrl o storagePath
-      urlToDelete = data.featuredImage || data.imageUrl || data.storagePath || urlToDelete;
-    }
-
-    if (urlToDelete && (urlToDelete.includes('firebasestorage.googleapis.com') || urlToDelete.startsWith('gs://') || urlToDelete.startsWith('posts/'))) {
-      try {
-        const imageRef = ref(storage, urlToDelete);
-        await deleteObject(imageRef);
-      } catch (err) {
-        console.warn("No se pudo eliminar la imagen de la noticia de Storage:", err.message);
+    if (!urlToDelete) {
+      const docSnap = await getDocFn(docRef);
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        urlToDelete = data.featuredImage || data.imageUrl || data.storagePath || '';
       }
     }
 
-    await deleteDoc(docRef);
-    return true;
+    await deleteDocFn(docRef);
+    clearPostsCache();
+
+    let storageCleanupWarning;
+    if (isFirebaseStorageUrlOrPath(urlToDelete, 'posts')) {
+      const cleanup = await deleteImageFn(urlToDelete);
+      if (cleanup?.warning) {
+        storageCleanupWarning = cleanup.warning;
+      }
+    }
+
+    return storageCleanupWarning ? { ok: true, storageCleanupWarning } : true;
   } catch (error) {
     console.error("Error al eliminar noticia de Firestore:", error);
     throw error;
@@ -239,11 +572,19 @@ export const deleteNews = deletePost;
 /**
  * Cambia el estado (published / draft) de una noticia
  */
-export async function togglePostStatus(id, currentStatus) {
+export async function togglePostStatus(id, currentStatus, deps = {}) {
+  const {
+    firestoreDb = db,
+    docFn = doc,
+    updateDocFn = updateDoc,
+    serverTimestampFn = serverTimestamp,
+  } = deps;
+
   try {
     const newStatus = currentStatus === 'published' ? 'draft' : 'published';
-    const docRef = doc(db, POSTS_COLLECTION, id);
-    await updateDoc(docRef, { status: newStatus, updatedAt: serverTimestamp() });
+    const docRef = docFn(firestoreDb, POSTS_COLLECTION, id);
+    await updateDocFn(docRef, { status: newStatus, updatedAt: serverTimestampFn() });
+    clearPostsCache();
     return newStatus;
   } catch (error) {
     console.error("Error al cambiar estado de noticia:", error);

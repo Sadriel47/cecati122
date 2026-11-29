@@ -41,12 +41,20 @@ export function FirebaseQuotaMonitor({ isOpen, onClose, storageInfo, onRefresh }
             </div>
             <div>
               <h3 className="text-lg font-black text-gray-900 dark:text-white">
-                Monitor de Almacenamiento y Cuotas
+                Estimación de Almacenamiento y Cuotas
               </h3>
-              <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2 mt-0.5">
-                <span>Plan Firebase:</span>
+              <p className="text-xs text-gray-500 dark:text-gray-400 flex flex-wrap items-center gap-2 mt-0.5">
+                <span>Entorno:</span>
                 <span className="font-bold text-gray-800 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 px-2 py-0.5 rounded-md">
-                  {storageInfo.plan?.name || 'Spark Plan'}
+                  {storageInfo.environmentLabel || 'Entorno Local'}
+                </span>
+                <span>•</span>
+                <span className="font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded-md">
+                  {storageInfo.isLoading
+                    ? 'Cargando colecciones...'
+                    : storageInfo.isPartial
+                      ? 'Cálculo parcial (datos incompletos)'
+                      : 'Estimación local'}
                 </span>
               </p>
             </div>
@@ -72,6 +80,18 @@ export function FirebaseQuotaMonitor({ isOpen, onClose, storageInfo, onRefresh }
           </div>
         </div>
 
+        {/* Aviso de estado parcial o carga */}
+        {storageInfo.isPartial && (
+          <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2.5">
+            <i className={storageInfo.isLoading ? 'ri-loader-4-line animate-spin text-base shrink-0' : 'ri-error-warning-line text-base shrink-0'}></i>
+            <span>
+              {storageInfo.isLoading
+                ? 'Cargando colecciones administrativas; los conteos mostrados son preliminares hasta completar la carga.'
+                : 'Algunas colecciones no se cargaron por completo; los conteos actuales son parciales y no representan el total definitivo.'}
+            </span>
+          </div>
+        )}
+
         {/* Medidores de Capacidad */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Meter 1: Firestore Database */}
@@ -79,10 +99,10 @@ export function FirebaseQuotaMonitor({ isOpen, onClose, storageInfo, onRefresh }
             <div className="flex justify-between items-center text-xs">
               <span className="font-bold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
                 <i className="ri-hard-drive-2-line text-blue-500"></i>
-                Firestore (Base de Datos)
+                Firestore (Estimación local)
               </span>
               <span className="font-mono text-gray-600 dark:text-gray-300 font-semibold text-[11px]">
-                {storageInfo.firestore.formatted} / {storageInfo.firestore.limitFormatted}
+                {storageInfo.isPartial ? 'Incompleto' : `${storageInfo.firestore.formatted} / ${storageInfo.firestore.limitFormatted}`}
               </span>
             </div>
 
@@ -100,7 +120,9 @@ export function FirebaseQuotaMonitor({ isOpen, onClose, storageInfo, onRefresh }
 
             <div className="pt-2 border-t border-gray-200/60 dark:border-gray-600/50">
               <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300 block mb-1">
-                Documentos registrados ({storageInfo.firestore.counts.totalDocs} total):
+                {storageInfo.isPartial
+                  ? `Documentos cargados hasta ahora (${storageInfo.firestore.counts.totalDocs} parcial):`
+                  : `Documentos registrados (${storageInfo.firestore.counts.totalDocs} total):`}
               </span>
               <div className="grid grid-cols-2 gap-1.5 text-[11px] text-gray-500 dark:text-gray-400">
                 <span className="flex items-center gap-1">
@@ -124,7 +146,7 @@ export function FirebaseQuotaMonitor({ isOpen, onClose, storageInfo, onRefresh }
             <div className="flex justify-between items-center text-xs">
               <span className="font-bold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
                 <i className="ri-image-line text-emerald-500"></i>
-                Firebase Storage (Imágenes)
+                Storage (Estimación local)
               </span>
               <span className="font-mono text-gray-600 dark:text-gray-300 font-semibold text-[11px]">
                 {storageInfo.storage.formatted} / {storageInfo.storage.limitFormatted}
@@ -145,11 +167,11 @@ export function FirebaseQuotaMonitor({ isOpen, onClose, storageInfo, onRefresh }
 
             <div className="pt-2 border-t border-gray-200/60 dark:border-gray-600/50">
               <span className="text-[11px] font-bold text-gray-700 dark:text-gray-300 block mb-1">
-                Archivos en la Nube:
+                Referencias multimedia detectadas:
               </span>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
                 <i className="ri-folder-image-line text-emerald-500"></i>
-                <span>{storageInfo.storage.imageCount} imágenes almacenadas y optimizadas.</span>
+                <span>{storageInfo.storage.imageCount} referencias (heurística ~850 KB c/u; tamaño real no consultado).</span>
               </p>
             </div>
           </div>
@@ -157,13 +179,13 @@ export function FirebaseQuotaMonitor({ isOpen, onClose, storageInfo, onRefresh }
 
         {/* Spark Plan Daily Operations Summary */}
         <div className="p-4 rounded-2xl bg-blue-500/5 border border-blue-500/15 space-y-2 text-xs text-gray-600 dark:text-gray-300">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <i className="ri-shield-check-line text-blue-500 text-base shrink-0"></i>
-              <strong className="text-gray-900 dark:text-white">Límites diarios del Plan Gratuito (Spark):</strong>
+              <i className="ri-information-line text-blue-500 text-base shrink-0"></i>
+              <strong className="text-gray-900 dark:text-white">Consumo diario ({storageInfo.plan?.name || 'Spark Plan'}):</strong>
             </div>
-            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-500/10 px-2.5 py-0.5 rounded-full whitespace-nowrap">
-              Estado: Óptimo
+            <span className="text-[11px] text-gray-600 dark:text-gray-300 font-bold bg-gray-200/70 dark:bg-gray-700 px-2.5 py-0.5 rounded-full whitespace-nowrap">
+              Telemetría en vivo: No disponible
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px] text-gray-500 dark:text-gray-400">

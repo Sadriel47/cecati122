@@ -1,6 +1,9 @@
 export function NewsTab({
   posts,
   loadingPosts,
+  error = null,
+  onRetry,
+  onRefresh,
   onOpenPostModal,
   onTogglePostStatus,
   onDeletePost
@@ -17,19 +20,47 @@ export function NewsTab({
           </p>
         </div>
 
-        <button
-          onClick={() => onOpenPostModal()}
-          className="px-6 py-2.5 rounded-full bg-cecati hover:bg-cecati-hover text-white font-extrabold text-xs sm:text-sm shadow-xl shadow-red-900/30 hover:shadow-red-900/50 hover:-translate-y-0.5 transition-all duration-300 flex items-center gap-2 cursor-pointer"
-        >
-          <i className="ri-add-line text-lg"></i>
-          <span>+ Nueva Noticia</span>
-        </button>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loadingPosts}
+              title="Actualizar noticias desde Firestore"
+              className="px-4 py-2.5 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 font-bold text-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <i className={`ri-refresh-line ${loadingPosts ? 'ri-spin' : ''}`}></i>
+              <span>Actualizar</span>
+            </button>
+          )}
+          <button
+            onClick={() => onOpenPostModal()}
+            className="px-6 py-2.5 rounded-full bg-cecati hover:bg-cecati-hover text-white font-extrabold text-xs sm:text-sm shadow-xl shadow-red-900/30 hover:shadow-red-900/50 hover:-translate-y-0.5 transition-all duration-300 flex items-center gap-2 cursor-pointer"
+          >
+            <i className="ri-add-line text-lg"></i>
+            <span>+ Nueva Noticia</span>
+          </button>
+        </div>
       </div>
 
       {loadingPosts ? (
         <div className="text-center py-12 space-y-3">
           <i className="ri-loader-4-line ri-spin text-3xl text-cecati block"></i>
           <p className="text-sm text-gray-500">Cargando noticias y avisos...</p>
+        </div>
+      ) : error ? (
+        <div className="text-center py-12 space-y-3 text-red-700 dark:text-red-300 bg-red-50/70 dark:bg-red-950/30 rounded-2xl border border-red-200 dark:border-red-900/50">
+          <i className="ri-error-warning-line text-3xl block"></i>
+          <p className="text-sm font-bold">{error}</p>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="px-5 py-2.5 rounded-full bg-cecati text-white text-xs font-bold hover:bg-cecati-hover transition-colors cursor-pointer"
+            >
+              Reintentar
+            </button>
+          )}
         </div>
       ) : posts.length === 0 ? (
         <div className="text-center py-12 space-y-3 text-gray-500 dark:text-gray-400">

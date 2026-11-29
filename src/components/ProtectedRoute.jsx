@@ -1,8 +1,9 @@
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { AUTH_STATES } from '../auth/adminAuthorization';
 
-export default function ProtectedRoute({ children, requiredRole = 'ADMIN' }) {
-  const { user, loading } = useAuth();
+export default function ProtectedRoute({ children }) {
+  const { isAdmin, loading, authorizationStatus } = useAuth();
 
   if (loading) {
     return (
@@ -15,8 +16,7 @@ export default function ProtectedRoute({ children, requiredRole = 'ADMIN' }) {
     );
   }
 
-  // Strict Default-Deny: If no user or role doesn't match, block access and redirect
-  if (!user || (requiredRole && user.role !== requiredRole)) {
+  if (authorizationStatus !== AUTH_STATES.AUTHORIZED || !isAdmin) {
     return <Navigate to="/admin" replace />;
   }
 

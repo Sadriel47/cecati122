@@ -1,16 +1,20 @@
 import { useState, useCallback } from 'react';
 import { getPreRegistrations, updateRegistrationStatus } from '../../services/registrationService';
+import { applyToggledStatusToList } from '../../utils/adminMutationState';
 
 export function useAdminRegistrations({ showToast }) {
   const [registrations, setRegistrations] = useState([]);
   const [loadingRegs, setLoadingRegs] = useState(false);
+  const [regsError, setRegsError] = useState(null);
 
-  const fetchRegistrations = useCallback(async () => {
+  const fetchRegistrations = useCallback(async ({ forceRefresh = false } = {}) => {
     setLoadingRegs(true);
+    setRegsError(null);
     try {
-      const data = await getPreRegistrations();
+      const data = await getPreRegistrations({ forceRefresh });
       setRegistrations(data);
     } catch {
+      setRegsError("Error cargando solicitudes de pre-registro");
       showToast?.("Error cargando solicitudes de pre-registro", "error");
     } finally {
       setLoadingRegs(false);
@@ -20,10 +24,10 @@ export function useAdminRegistrations({ showToast }) {
   const handleRegistrationStatusChange = async (id, newStatus) => {
     try {
       await updateRegistrationStatus(id, newStatus);
+      setRegistrations((prev) => applyToggledStatusToList(prev, id, newStatus));
       showToast?.(`Estado actualizado a: ${newStatus}`);
-      fetchRegistrations();
-    } catch {
-      showToast?.("Error actualizando estado", "error");
+    } catch (error) {
+      showToast?.(error?.message || "Error actualizando estado", "error");
     }
   };
 
@@ -55,6 +59,7 @@ export function useAdminRegistrations({ showToast }) {
     registrations,
     setRegistrations,
     loadingRegs,
+    regsError,
     fetchRegistrations,
     handleRegistrationStatusChange,
     exportRegistrationsToCSV

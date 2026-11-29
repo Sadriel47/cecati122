@@ -2,68 +2,130 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    
+
     function isAuthenticated() {
       return request.auth != null;
     }
 
     function isAdmin() {
-      return isAuthenticated() && (
-        request.auth.token.admin == true ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ADMIN')
-      );
+      return isAuthenticated()
+        && request.auth.token.admin == true
+        && request.auth.token.adminLevel in ['owner', 'backup'];
     }
 
-    // Reglas para Cursos con validación de esquema y rol de administrador
+    function isOwner() {
+      return isAdmin()
+        && request.auth.token.adminLevel == 'owner';
+    }
+
+    // Cursos: lectura pública solo de activos; creación/edición para owner/backup; eliminación exclusiva owner
     match /courses/{courseId} {
-      allow read: if true;
-      allow create, update: if isAuthenticated() && 
-        request.resource.data.title is string &&
-        request.resource.data.title.size() >= 3 &&
-        request.resource.data.title.size() <= 150;
-      allow delete: if isAuthenticated();
+      allow read: if resource.data.status == 'active' || isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 3
+        && request.resource.data.title.size() <= 150
+        && request.resource.data.category is string
+        && request.resource.data.status in ['active', 'inactive', 'draft'];
+      allow delete: if isOwner();
     }
 
-    // Reglas para Solicitudes de Pre-registro (preRegistrations / registrations)
-    // Lectura pública bloqueada: Solo administradores autenticados pueden listar/leer.
-    // Creación pública permitida bajo validación estricta de esquema.
-    match /preRegistrations/{regId} {
-      allow read: if isAuthenticated();
-      allow create: if request.resource.data.fullName is string &&
-        request.resource.data.fullName.size() >= 3 &&
-        request.resource.data.fullName.size() <= 80 &&
-        request.resource.data.phone is string &&
-        request.resource.data.phone.matches('^[0-9]{10}$');
-      allow update, delete: if isAuthenticated();
-    }
-
-    match /registrations/{regId} {
-      allow read: if isAuthenticated();
-      allow create: if request.resource.data.fullName is string &&
-        request.resource.data.fullName.size() >= 3 &&
-        request.resource.data.fullName.size() <= 80 &&
-        request.resource.data.phone is string &&
-        request.resource.data.phone.matches('^[0-9]{10}$');
-      allow update, delete: if isAuthenticated();
-    }
-
-    // Reglas para Usuarios
-    match /users/{userId} {
-      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
-      allow write: if isAuthenticated();
-    }
-
-    // Reglas para Noticias / Avisos
+    // Noticias / Publicaciones: lectura pública solo de publicadas; borradores solo admin
     match /posts/{postId} {
-      allow read: if true;
-      allow create, update, delete: if isAuthenticated();
+      allow read: if resource.data.status == 'published' || isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 1
+        && request.resource.data.slug is string
+        && request.resource.data.slug.size() >= 1
+        && request.resource.data.status in ['published', 'draft'];
+      allow delete: if isAdmin();
     }
 
-    // Reglas para Testimonios
+    // Testimonios: lectura pública solo de publicados; administración completa para owner/backup
     match /testimonials/{testimonialId} {
+      allow read: if resource.data.status == 'published' || isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Solicitudes de Pre-registro (preRegistrations): creación pública con allow-list estricta; lectura y estado para owner/backup; eliminación exclusiva owner
+    match /preRegistrations/{regId} {
+      allow read: if isAdmin();
+      allow delete: if isOwner();
+      allow create: if request.resource.data.keys().hasOnly([
+          'fullName', 'phone', 'email', 'courseId', 'courseTitle', 'status', 'createdAt'
+        ])
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 3
+        && request.resource.data.fullName.size() <= 80
+        && request.resource.data.phone is string
+        && request.resource.data.phone.matches('^[0-9]{10}$')
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 120
+        && (
+          request.resource.data.email == ''
+          || request.resource.data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$')
+        )
+        && request.resource.data.courseId is string
+        && request.resource.data.courseId.size() >= 1
+        && request.resource.data.courseId.size() <= 120
+        && request.resource.data.courseTitle is string
+        && request.resource.data.courseTitle.size() >= 1
+        && request.resource.data.courseTitle.size() <= 150
+        && request.resource.data.status == 'PENDIENTE'
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in ['PENDIENTE', 'CONTACTADO', 'INSCRITO', 'DESCARTADO']
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    // Colección histórica registrations: cerrada completamente
+    match /registrations/{regId} {
+      allow read, write: if false;
+    }
+
+    // Usuarios: lectura propia o owner; escrituras de cliente denegadas
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isOwner());
+      allow write: if false;
+    }
+
+    // Configuración pública del sitio (settings/contact): lectura pública; otros docs y escritura exclusivos de owner
+    match /settings/{docId} {
+      allow read: if docId == 'contact' || isOwner();
+      allow create, update: if isOwner();
+      allow delete: if false;
+    }
+
+    // Catálogo dinámico: categorías y especialidades; eliminación exclusiva owner
+    match /categories/{catId} {
       allow read: if true;
-      allow create, update, delete: if isAuthenticated();
+      allow create, update: if isAdmin();
+      allow delete: if isOwner();
+    }
+
+    match /specialties/{specId} {
+      allow read: if true;
+      allow create, update: if isAdmin();
+      allow delete: if isOwner();
+    }
+
+    // Colecciones internas de bootstrap y auditoría: lectura exclusiva owner, escrituras reservadas a Admin SDK
+    match /system/{docId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+
+    match /adminUsers/{uid} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow read: if isOwner();
+      allow write: if false;
     }
   }
 }
