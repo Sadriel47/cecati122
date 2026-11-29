@@ -1,17 +1,27 @@
-import { useState, useCallback } from 'react';
-import { calculateStorageUsage } from '../../services/db';
+import { useState, useCallback, useMemo } from 'react';
+import { calculateStorageUsage, calculateStorageUsageFromData } from '../../services/db';
 
-export function useQuotaStats() {
-  const [storageInfo, setStorageInfo] = useState(null);
+export function useQuotaStats(collections = null) {
+  const [manualStorageInfo, setManualStorageInfo] = useState(null);
 
-  const fetchStorageInfo = useCallback(async () => {
+  const derivedStorageInfo = useMemo(() => {
+    if (!collections) return null;
+    return calculateStorageUsageFromData(collections);
+  }, [collections]);
+
+  const fetchStorageInfo = useCallback(async (preloaded = null) => {
     try {
-      const info = await calculateStorageUsage();
-      setStorageInfo(info);
+      const info = await calculateStorageUsage(preloaded || collections || {});
+      setManualStorageInfo(info);
+      return info;
     } catch (err) {
-      console.warn("Error calculando cuotas de almacenamiento:", err);
+      console.warn('Error calculando cuotas de almacenamiento:', err);
+      return null;
     }
-  }, []);
+  }, [collections]);
 
-  return { storageInfo, fetchStorageInfo };
+  return {
+    storageInfo: derivedStorageInfo || manualStorageInfo,
+    fetchStorageInfo,
+  };
 }

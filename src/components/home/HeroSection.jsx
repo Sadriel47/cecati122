@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSiteConfig } from '../../context/SiteConfigContext';
+import { optimizeImageUrl } from '../../utils/imageUrl';
 
 /**
  * Genera la lista de enlaces a redes sociales accesibles y normalizados
@@ -12,7 +13,7 @@ function getHeroSocialLinks(config = {}, getWhatsAppLink) {
       id: 'facebook',
       name: 'Facebook',
       label: 'Facebook oficial de CECATI 122 (abre en pestaña nueva)',
-      url: config.facebook || 'https://www.facebook.com/cecati122',
+      url: config.facebook || '',
       icon: 'ri-facebook-fill',
       colorHover: 'hover:text-[#1877f2] hover:border-[#1877f2]/50 hover:bg-[#1877f2]/10',
     },
@@ -20,7 +21,7 @@ function getHeroSocialLinks(config = {}, getWhatsAppLink) {
       id: 'whatsapp',
       name: 'WhatsApp',
       label: 'WhatsApp directo de CECATI 122 (abre en pestaña nueva)',
-      url: config.whatsapp ? getWhatsAppLink('Hola, quisiera recibir información sobre los cursos') : 'https://wa.me/524426617408',
+      url: config.whatsapp ? getWhatsAppLink('Hola, quisiera recibir información sobre los cursos') : '',
       icon: 'ri-whatsapp-line',
       colorHover: 'hover:text-emerald-400 hover:border-emerald-500/50 hover:bg-emerald-500/10',
     },
@@ -28,7 +29,7 @@ function getHeroSocialLinks(config = {}, getWhatsAppLink) {
       id: 'instagram',
       name: 'Instagram',
       label: 'Instagram oficial de CECATI 122 (abre en pestaña nueva)',
-      url: config.instagram || 'https://www.instagram.com/cecati122tx/',
+      url: config.instagram || '',
       icon: 'ri-instagram-line',
       colorHover: 'hover:text-pink-400 hover:border-pink-500/50 hover:bg-pink-500/10',
     },
@@ -36,7 +37,7 @@ function getHeroSocialLinks(config = {}, getWhatsAppLink) {
       id: 'tiktok',
       name: 'TikTok',
       label: 'TikTok oficial de CECATI 122 (abre en pestaña nueva)',
-      url: config.tiktok || 'https://www.tiktok.com/search?q=cecati%20122',
+      url: config.tiktok || '',
       icon: 'ri-tiktok-fill',
       colorHover: 'hover:text-white hover:border-white/50 hover:bg-white/10',
     },
@@ -44,7 +45,7 @@ function getHeroSocialLinks(config = {}, getWhatsAppLink) {
       id: 'youtube',
       name: 'YouTube',
       label: 'Canal de YouTube oficial de CECATI 122 (abre en pestaña nueva)',
-      url: config.youtube || 'https://www.youtube.com/@cecati122onlinetx4',
+      url: config.youtube || '',
       icon: 'ri-youtube-fill',
       colorHover: 'hover:text-red-400 hover:border-red-500/50 hover:bg-red-500/10',
     },
@@ -62,30 +63,24 @@ function HeroNewsPreview({ featuredPosts = [] }) {
   const [currentIndex, setCurrentIndex] = useState(0);
 
   const posts = useMemo(() => {
-    if (featuredPosts && featuredPosts.length > 0) {
-      return featuredPosts;
-    }
-    return [
-      {
-        id: 'default',
-        title: 'Inscripciones Abiertas: Nuevos Ciclos y Talleres Prácticos',
-        category: 'Aviso Oficial',
-        featuredImage: '/assets/img/home-img-2.jpg',
-        slug: '',
-      },
-    ];
+    return Array.isArray(featuredPosts) ? featuredPosts.filter((p) => p && (p.slug || p.id)) : [];
   }, [featuredPosts]);
 
+  if (posts.length === 0) {
+    return null;
+  }
+
   const currentPost = posts[currentIndex] || posts[0];
-  const postUrl = currentPost.slug || currentPost.id ? `/blog/${currentPost.slug || currentPost.id}` : '/blog';
-  const postImg =
+  const postUrl = `/blog/${currentPost.slug || currentPost.id}`;
+  const rawPostImg =
     currentPost.featuredImage ||
     currentPost.imageUrl ||
     currentPost.image ||
     currentPost.coverImage ||
     currentPost.photoUrl ||
     currentPost.url ||
-    '/assets/img/home-img-2.jpg';
+    '/assets/img/home-img-2.webp';
+  const postImg = optimizeImageUrl(rawPostImg, { width: 640, quality: 75 });
 
   const handleNext = (e) => {
     e.preventDefault();
@@ -195,12 +190,20 @@ export function HeroSection({ featuredPosts = [] }) {
       aria-label="Sección de bienvenida e inscripciones"
     >
       {/* Imagen de Fondo Institucional con Overlay Sobrio */}
-      <img
-        src="/assets/img/home.jpg"
-        alt=""
-        aria-hidden="true"
-        className="absolute inset-0 w-full h-full object-cover object-center"
-      />
+      <picture>
+        <source srcSet="/assets/img/home.webp" type="image/webp" />
+        <img
+          src="/assets/img/home.jpg"
+          alt=""
+          aria-hidden="true"
+          loading="eager"
+          fetchPriority="high"
+          decoding="async"
+          width="1280"
+          height="747"
+          className="absolute inset-0 w-full h-full object-cover object-center"
+        />
+      </picture>
       <div className="absolute inset-0 bg-gradient-to-b from-black/85 via-zinc-950/80 to-zinc-950 backdrop-blur-sm pointer-events-none"></div>
 
       {/* Acento de luz rojo muy sutil detrás del contenido */}
@@ -267,9 +270,11 @@ export function HeroSection({ featuredPosts = [] }) {
         </div>
 
         {/* 2. Columna Secundaria: Elemento Visual de Noticia/Aviso */}
-        <div className="lg:col-span-5 w-full">
-          <HeroNewsPreview featuredPosts={featuredPosts} />
-        </div>
+        {featuredPosts.length > 0 && (
+          <div className="lg:col-span-5 w-full">
+            <HeroNewsPreview featuredPosts={featuredPosts} />
+          </div>
+        )}
       </div>
     </section>
   );

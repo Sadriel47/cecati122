@@ -1,53 +1,49 @@
 import { useState, useCallback, useEffect } from 'react';
-import { useAdminAuth } from './admin/useAdminAuth';
 import { useQuotaStats } from './admin/useQuotaStats';
 import { useAdminRegistrations } from './admin/useAdminRegistrations';
 import { useAdminNews } from './admin/useAdminNews';
 import { useAdminTestimonials } from './admin/useAdminTestimonials';
 
-export function useAdminData() {
-  const [toastMessage, setToastMessage] = useState('');
-  const [toastType, setToastType] = useState('success');
+/**
+ * Hook de datos privados del panel administrativo.
+ * Solo ejecuta consultas administrativas cuando `isAuthorized` es estrictamente true.
+ */
+export function useAdminData({ showToast, isAuthorized = false }) {
   const [adminTab, setAdminTab] = useState('courses');
-
-  const showToast = useCallback((msg, type = 'success') => {
-    setToastMessage(msg);
-    setToastType(type);
-    setTimeout(() => setToastMessage(''), 4000);
-  }, []);
 
   const [confirmModal, setConfirmModal] = useState({
     open: false, title: '', message: '', actionText: 'Eliminar', onConfirm: null
   });
 
-  const auth = useAdminAuth({ showToast });
   const { storageInfo, fetchStorageInfo } = useQuotaStats();
   const reg = useAdminRegistrations({ showToast });
   const news = useAdminNews({ showToast, setConfirmModal, fetchStorageInfo });
   const test = useAdminTestimonials({ showToast, setConfirmModal, fetchStorageInfo });
 
-  const { fetchRegistrations } = reg;
+  const { fetchRegistrations, setRegistrations } = reg;
   const { fetchPosts } = news;
   const { fetchTestimonials } = test;
 
   useEffect(() => {
-    document.title = "Administración - CECATI 122";
-    if (auth.isLoggedIn) {
-      fetchRegistrations();
-      fetchPosts();
-      fetchTestimonials();
-      fetchStorageInfo();
+    document.title = 'Administración - CECATI 122';
+    if (!isAuthorized) {
+      setRegistrations([]);
+      return;
     }
-  }, [auth.isLoggedIn, fetchRegistrations, fetchPosts, fetchTestimonials, fetchStorageInfo]);
+    fetchRegistrations();
+    fetchPosts();
+    fetchTestimonials();
+  }, [isAuthorized, fetchRegistrations, fetchPosts, fetchTestimonials, setRegistrations]);
 
   return {
-    toastMessage, toastType, showToast,
-    storageInfo, fetchStorageInfo,
-    adminTab, setAdminTab,
-    confirmModal, setConfirmModal,
-    ...auth,
+    storageInfo,
+    fetchStorageInfo,
+    adminTab,
+    setAdminTab,
+    confirmModal,
+    setConfirmModal,
     ...reg,
     ...news,
-    ...test
+    ...test,
   };
 }

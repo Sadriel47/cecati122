@@ -1,3 +1,8 @@
+import { useState, useEffect, useMemo } from 'react';
+import { useCatalog } from '../../../context/CatalogContext';
+import { validateCourseSpecialtySelection } from '../../../utils/catalogUtils';
+import { validateCourseImageFile, isValidImageSrc } from '../../../utils/imageUtils';
+import { SmartImage } from '../../common/SmartImage';
 import { ScheduleSelector } from './ScheduleSelector';
 import { SyllabusEditor } from './SyllabusEditor';
 
@@ -13,6 +18,8 @@ export function CourseModal({
   setFormTitle,
   formCategory,
   setFormCategory,
+  formSpecialtyId,
+  setFormSpecialtyId,
   formShift,
   setFormShift,
   formInstructor,
@@ -33,7 +40,10 @@ export function CourseModal({
   setFormPrice,
   formImage,
   setFormImage,
+  formImageFile,
   setFormImageFile,
+  formStatus,
+  setFormStatus,
   formProfile,
   setFormProfile,
   formSyllabus,
@@ -41,7 +51,129 @@ export function CourseModal({
   handleRemoveSyllabusField,
   handleSyllabusChange
 }) {
+  const {
+    categories,
+    activeCategories,
+    specialties,
+    activeSpecialties,
+    getCategoryById,
+    getSpecialtyById,
+    resolveCourseCategory,
+  } = useCatalog();
+
+  const [selectedCategoryId, setSelectedCategoryId] = useState('');
+  const [specialtyError, setSpecialtyError] = useState('');
+  const [imageError, setImageError] = useState('');
+  const [filePreviewUrl, setFilePreviewUrl] = useState('');
+
+  useEffect(() => {
+    if (!formImageFile) {
+      setFilePreviewUrl('');
+      return;
+    }
+    const objUrl = URL.createObjectURL(formImageFile);
+    setFilePreviewUrl(objUrl);
+    return () => URL.revokeObjectURL(objUrl);
+  }, [formImageFile]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setSpecialtyError('');
+
+    if (formSpecialtyId) {
+      const spec = getSpecialtyById(formSpecialtyId);
+      if (spec?.categoryId) {
+        setSelectedCategoryId(spec.categoryId);
+        return;
+      }
+    }
+
+    if (currentCourse) {
+      const resolvedCat = resolveCourseCategory(currentCourse);
+      if (resolvedCat) {
+        setSelectedCategoryId(resolvedCat.id);
+        return;
+      }
+    }
+
+    const firstActiveCat = activeCategories[0]?.id || '';
+    setSelectedCategoryId(firstActiveCat);
+  }, [isOpen, formSpecialtyId, currentCourse, activeCategories, getSpecialtyById, resolveCourseCategory]);
+
+  const availableSpecialties = useMemo(() => {
+    const list = activeSpecialties.filter((s) => s.categoryId === selectedCategoryId);
+    if (
+      currentCourse?.specialtyId &&
+      !list.some((s) => s.id === currentCourse.specialtyId)
+    ) {
+      const currentSpec = getSpecialtyById(currentCourse.specialtyId);
+      if (currentSpec && currentSpec.categoryId === selectedCategoryId) {
+        return [currentSpec, ...list];
+      }
+    }
+    return list;
+  }, [activeSpecialties, selectedCategoryId, currentCourse, getSpecialtyById]);
+
   if (!isOpen) return null;
+
+  const handleCategorySelect = (catId) => {
+    setSelectedCategoryId(catId);
+    setSpecialtyError('');
+    const specsInCat = activeSpecialties.filter((s) => s.categoryId === catId);
+    const nextSpecId = specsInCat[0]?.id || '';
+    setFormSpecialtyId?.(nextSpecId);
+    if (setFormCategory && catId) {
+      setFormCategory(catId);
+    }
+  };
+
+  const handleSpecialtySelect = (specId) => {
+    setSpecialtyError('');
+    setFormSpecialtyId?.(specId);
+    const spec = getSpecialtyById(specId);
+    if (spec && setFormCategory) {
+      setFormCategory(spec.categoryId);
+    }
+  };
+
+  const handleImageFileChange = (e) => {
+    const file = e.target.files?.[0] || null;
+    if (!file) {
+      setImageError('');
+      setFormImageFile?.(null);
+      return;
+    }
+    const check = validateCourseImageFile(file);
+    if (!check.isValid) {
+      setImageError(check.error);
+      setFormImageFile?.(null);
+      e.target.value = '';
+      return;
+    }
+    setImageError('');
+    setFormImageFile?.(file);
+  };
+
+  const handleFormSubmit = (e) => {
+    e.preventDefault();
+    const check = validateCourseSpecialtySelection(
+      formSpecialtyId,
+      specialties,
+      categories,
+      currentCourse?.specialtyId || null
+    );
+    if (!check.isValid) {
+      setSpecialtyError(check.error);
+      return;
+    }
+    if (!formImageFile && (!formImage || !isValidImageSrc(formImage))) {
+      setImageError('Ingresa una URL de imagen válida o selecciona un archivo JPG, PNG o WebP.');
+      return;
+    }
+    setSpecialtyError('');
+    setImageError('');
+    onSubmit(e);
+  };
 
   return (
     <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
@@ -67,7 +199,7 @@ export function CourseModal({
         </div>
 
         {/* Modal Form Content */}
-        <form onSubmit={onSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        <form onSubmit={handleFormSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
 
           {/* Scrollable Form Body */}
           <div className="p-6 sm:p-8 overflow-y-auto space-y-6 text-gray-700 dark:text-gray-300 text-xs sm:text-sm flex-1 custom-scrollbar">
@@ -99,24 +231,64 @@ export function CourseModal({
               </div>
             </div>
 
-            {/* Fila 2: Categoría, Turno, Profesor(a) */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {/* Fila 2: Categoría, Especialidad, Turno, Profesor(a) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <label className="font-bold text-gray-900 dark:text-white">Categoría *</label>
                 <select
-                  value={formCategory}
-                  onChange={(e) => setFormCategory(e.target.value)}
+                  value={selectedCategoryId}
+                  onChange={(e) => handleCategorySelect(e.target.value)}
                   className="w-full px-4 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 text-sm focus:outline-none focus:ring-2 focus:ring-cecati"
                 >
-                  <option value="tecnologia">Tecnología</option>
-                  <option value="textil">Textil</option>
-                  <option value="gastronomia">Gastronomía</option>
-                  <option value="administracion">Administración</option>
-                  <option value="automotriz">Automotriz</option>
-                  <option value="estilismo">Estilismo y Belleza</option>
-                  <option value="idiomas">Idiomas</option>
+                  <option value="">Selecciona una categoría...</option>
+                  {(() => {
+                    const currentCat = selectedCategoryId ? getCategoryById(selectedCategoryId) : null;
+                    if (currentCat && !currentCat.active) {
+                      return (
+                        <option value={currentCat.id} disabled>
+                          {currentCat.name} (Inactiva)
+                        </option>
+                      );
+                    }
+                    return null;
+                  })()}
+                  {activeCategories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
                 </select>
               </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-gray-900 dark:text-white">Especialidad *</label>
+                <select
+                  value={formSpecialtyId || ''}
+                  onChange={(e) => handleSpecialtySelect(e.target.value)}
+                  required
+                  className={`w-full px-4 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-700 border text-sm focus:outline-none focus:ring-2 focus:ring-cecati ${
+                    specialtyError ? 'border-red-500' : 'border-gray-200 dark:border-gray-600'
+                  }`}
+                >
+                  <option value="">Selecciona una especialidad...</option>
+                  {availableSpecialties.map((spec) => (
+                    <option key={spec.id} value={spec.id}>
+                      {spec.name}{!spec.active ? ' (Inactiva)' : ''}{spec.provisional ? ' [Provisional]' : ''}
+                    </option>
+                  ))}
+                </select>
+                {specialtyError && (
+                  <p className="text-[11px] font-bold text-red-600 dark:text-red-400">{specialtyError}</p>
+                )}
+                {currentCourse && !currentCourse.specialtyId && currentCourse.category && (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                    Curso legacy (categoría previa: <span className="font-mono">{currentCourse.category}</span>). Selecciona la especialidad correspondiente.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
 
               <div className="space-y-1">
                 <label className="font-bold text-gray-900 dark:text-white">Turno *</label>
@@ -146,6 +318,21 @@ export function CourseModal({
                   onChange={(e) => setFormInstructor(e.target.value)}
                   className="w-full px-4 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 text-sm focus:outline-none focus:ring-2 focus:ring-cecati"
                 />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-gray-900 dark:text-white">Estado del Curso *</label>
+                <select
+                  value={formStatus || 'active'}
+                  onChange={(e) => setFormStatus?.(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 text-sm focus:outline-none focus:ring-2 focus:ring-cecati"
+                >
+                  <option value="active">Activo (Visible en sitio público)</option>
+                  <option value="inactive">Inactivo (Oculto en sitio público)</option>
+                  {currentCourse?.status === 'draft' && (
+                    <option value="draft" disabled>Borrador (Privado)</option>
+                  )}
+                </select>
               </div>
             </div>
 
@@ -197,19 +384,63 @@ export function CourseModal({
                 />
               </div>
 
-              {/* URL de Imagen de Portada */}
-              <div className="space-y-1">
+              {/* Imagen de Portada (Archivo local o URL externa) */}
+              <div className="space-y-2">
                 <label className="font-bold text-gray-900 dark:text-white flex items-center gap-1.5">
                   <i className="ri-image-line text-cecati"></i>
-                  <span>URL de la Imagen de Portada</span>
+                  <span>Imagen de Portada (Subir archivo o URL) *</span>
                 </label>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={savingCourse}
+                    onChange={handleImageFileChange}
+                    className="text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-cecati file:text-white hover:file:bg-cecati-hover cursor-pointer disabled:opacity-50"
+                  />
+                  {formImageFile && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormImageFile?.(null);
+                        setImageError('');
+                      }}
+                      className="text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
+                    >
+                      Quitar archivo
+                    </button>
+                  )}
+                </div>
+
                 <input
                   type="text"
-                  placeholder="Pega una URL de imagen (https://...)"
+                  placeholder="O pega una URL externa válida (https://...)"
                   value={formImage}
-                  onChange={(e) => setFormImage(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 text-sm focus:outline-none focus:ring-2 focus:ring-cecati"
+                  onChange={(e) => {
+                    setImageError('');
+                    setFormImage(e.target.value);
+                  }}
+                  className="w-full px-4 py-2 rounded-xl bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 text-xs focus:outline-none focus:ring-2 focus:ring-cecati"
                 />
+
+                {imageError && (
+                  <p className="text-[11px] font-bold text-red-600 dark:text-red-400">{imageError}</p>
+                )}
+
+                {(filePreviewUrl || formImage) && (
+                  <div className="flex items-center gap-3 p-2 rounded-xl bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-600">
+                    <SmartImage
+                      src={filePreviewUrl || formImage}
+                      alt={formTitle || 'Vista previa del curso'}
+                      className="w-16 h-12 object-cover rounded-lg border border-gray-200 dark:border-gray-600 shrink-0"
+                      fallbackClassName="w-16 h-12 rounded-lg border border-gray-200 dark:border-gray-600 shrink-0"
+                    />
+                    <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                      {formImageFile ? `Archivo seleccionado: ${formImageFile.name}` : 'Vista previa de URL actual'}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -228,7 +459,6 @@ export function CourseModal({
 
             {/* Temario (Syllabus) Builder */}
             <SyllabusEditor
-              formSchedules={formSyllabus}
               formSyllabus={formSyllabus}
               onAddModule={handleAddSyllabusField}
               onRemoveModule={handleRemoveSyllabusField}

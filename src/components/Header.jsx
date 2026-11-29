@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 export default function Header() {
   const [showMenu, setShowMenu] = useState(false);
   const [theme, setTheme] = useState('light');
+  const headerRef = useRef(null);
   const location = useLocation();
   const { user, isAdmin, logout } = useAuth();
 
@@ -74,19 +75,65 @@ export default function Header() {
     setShowMenu(false);
   };
 
+  useEffect(() => {
+    setShowMenu(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1150px)');
+    const handleBreakpointChange = (e) => {
+      if (e.matches) {
+        setShowMenu(false);
+      }
+    };
+    mq.addEventListener('change', handleBreakpointChange);
+    return () => mq.removeEventListener('change', handleBreakpointChange);
+  }, []);
+
+  useEffect(() => {
+    if (!showMenu) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setShowMenu(false);
+      }
+    };
+    const handlePointerDownOutside = (e) => {
+      if (headerRef.current && !headerRef.current.contains(e.target)) {
+        setShowMenu(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDownOutside);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDownOutside);
+    };
+  }, [showMenu]);
+
   return (
-    <header className={`header ${isScrolled ? 'bg-header shadow-md' : ''} fixed top-0 w-full z-50 transition-all duration-300`} id="header">
+    <header ref={headerRef} className={`header ${isScrolled ? 'bg-header shadow-md' : ''} fixed top-0 w-full z-50 transition-all duration-300`} id="header">
       <nav className="nav flex items-center justify-between w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 sm:py-2.5">
         <Link to="/" className="nav__logo flex items-center py-1 group" onClick={closeMenu}>
           <img
             src="/assets/img/logo-cecati.webp"
             alt="Logo CECATI 122"
+            fetchPriority="high"
+            decoding="async"
+            width="256"
+            height="49"
             className="h-10 sm:h-12 md:h-14 w-auto object-contain transition-transform duration-300 group-hover:scale-105"
           />
         </Link>
 
-        <div className={`nav__menu ${showMenu ? 'absolute top-full left-4 right-4 mt-2 p-5 rounded-2xl bg-zinc-950/95 backdrop-blur-xl border border-white/10 shadow-2xl flex flex-col gap-4 z-50 md:hidden' : 'max-md:hidden'}`} id="nav-menu">
-          <ul className="nav__list md:flex md:items-center md:gap-6">
+        <div
+          className={`nav__menu ${
+            showMenu
+              ? '!absolute !top-full left-4 right-4 !w-auto mt-2 !p-5 rounded-2xl bg-zinc-950/95 backdrop-blur-xl border border-white/10 shadow-2xl flex flex-col gap-4 max-h-[calc(100vh-5.5rem)] overflow-y-auto z-50 min-[1150px]:!static min-[1150px]:!w-auto min-[1150px]:mt-0 min-[1150px]:!p-0 min-[1150px]:bg-transparent min-[1150px]:border-0 min-[1150px]:shadow-none min-[1150px]:max-h-none min-[1150px]:overflow-visible'
+              : 'max-[1149px]:hidden min-[1150px]:block'
+          }`}
+          id="nav-menu"
+        >
+          <ul className="nav__list min-[1150px]:flex min-[1150px]:items-center min-[1150px]:gap-6">
             <li>
               <Link
                 to="/"
@@ -170,11 +217,13 @@ export default function Header() {
             <i className={`ri-${theme === 'dark' ? 'sun' : 'moon'}-fill nav__theme`}></i>
           </button>
 
-          {/* Toggle button (Menú Móvil) */}
+          {/* Toggle button (Menú Móvil y Tablet <1150px) */}
           <button
             type="button"
-            className="w-10 h-10 flex items-center justify-center rounded-xl bg-rose-700 text-white hover:bg-rose-800 transition-colors shrink-0 md:hidden"
+            className="w-10 h-10 flex items-center justify-center rounded-xl bg-rose-700 text-white hover:bg-rose-800 transition-colors shrink-0 min-[1150px]:hidden cursor-pointer"
             id="nav-toggle"
+            aria-expanded={showMenu}
+            aria-controls="nav-menu"
             onClick={() => setShowMenu(!showMenu)}
             aria-label="Alternar menú de navegación"
             title="Alternar Menú"

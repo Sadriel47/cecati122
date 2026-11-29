@@ -1,20 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { getPosts } from '../services/postsService';
 import { NewsCardSkeleton } from '../components/blog/NewsCardSkeleton';
+import { SmartImage } from '../components/common/SmartImage';
 import { normalizeText } from '../utils/searchUtils';
-
-const CATEGORIES = [
-  'Todas',
-  'Avisos Importantes',
-  'Noticias Generales',
-  'Eventos y Actividades',
-  'Logros y Reconocimientos'
-];
 
 export default function Blog() {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('Todas');
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -25,15 +19,31 @@ export default function Blog() {
 
   const fetchPosts = async () => {
     setLoading(true);
+    setError(null);
     try {
       const data = await getPosts();
       setPosts(data);
     } catch (err) {
       console.error("Error al cargar publicaciones:", err);
+      setError('No pudimos cargar las noticias en este momento.');
     } finally {
       setLoading(false);
     }
   };
+
+  const availableCategories = useMemo(() => {
+    const unique = [];
+    const seen = new Set();
+    for (const post of posts) {
+      const rawCat = String(post?.category || '').trim();
+      const norm = normalizeText(rawCat);
+      if (rawCat && norm !== 'todas' && !seen.has(norm)) {
+        seen.add(norm);
+        unique.push(rawCat);
+      }
+    }
+    return unique.length > 0 ? ['Todas', ...unique] : [];
+  }, [posts]);
 
   const matchesCategory = (post) => {
     if (!selectedCategory || selectedCategory === 'Todas' || normalizeText(selectedCategory) === 'all') {
@@ -95,12 +105,19 @@ export default function Blog() {
 
       <section className="relative min-h-[50vh] flex items-center justify-center pt-28 pb-16 px-4 overflow-hidden border-b border-zinc-200/80 dark:border-transparent" id="blog-hero">
         {/* Background Image */}
-        <img
-          src="/assets/img/home-img-3.jpg"
-          alt="Noticias CECATI 122"
-          className="absolute inset-0 w-full h-full object-cover object-center"
-          onError={(e) => { e.target.style.display = 'none'; }}
-        />
+        <picture>
+          <source srcSet="/assets/img/home-img-3.webp" type="image/webp" />
+          <img
+            src="/assets/img/home-img-3.jpg"
+            alt="Noticias CECATI 122"
+            fetchPriority="high"
+            decoding="async"
+            width="750"
+            height="813"
+            className="absolute inset-0 w-full h-full object-cover object-center"
+            onError={(e) => { e.target.style.display = 'none'; }}
+          />
+        </picture>
         <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/70 to-black/85 backdrop-blur-sm"></div>
         <div className="hidden dark:block absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-zinc-950 via-zinc-950/70 to-transparent backdrop-blur-sm pointer-events-none z-10"></div>
 
@@ -141,23 +158,25 @@ export default function Blog() {
         </div>
       </section>
 
-      {/* CATEGORY BAR */}
-      <section className="max-w-6xl mx-auto px-4 -mt-6 relative z-20 flex justify-center">
-        <div className="bg-white dark:bg-zinc-950 shadow-md border border-zinc-100 dark:border-zinc-800 rounded-full p-1.5 flex items-center gap-2 overflow-x-auto scrollbar-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden w-full max-w-fit">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all duration-300 whitespace-nowrap cursor-pointer shrink-0 ${selectedCategory === cat
-                  ? 'bg-rose-700 text-white shadow-md'
-                  : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-      </section>
+      {/* CATEGORY BAR (solo cuando existen categorías reales en noticias publicadas) */}
+      {availableCategories.length > 0 && (
+        <section className="max-w-6xl mx-auto px-4 -mt-6 relative z-20 flex justify-center">
+          <div className="bg-white dark:bg-zinc-950 shadow-md border border-zinc-100 dark:border-zinc-800 rounded-full p-1.5 flex items-center gap-2 overflow-x-auto scrollbar-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden w-full max-w-fit">
+            {availableCategories.map((cat) => (
+              <button
+                key={cat}
+                onClick={() => setSelectedCategory(cat)}
+                className={`px-4 py-2 rounded-full text-xs font-semibold transition-all duration-300 whitespace-nowrap cursor-pointer shrink-0 ${selectedCategory === cat
+                    ? 'bg-rose-700 text-white shadow-md'
+                    : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
 
@@ -168,6 +187,18 @@ export default function Blog() {
               <NewsCardSkeleton key={idx} />
             ))}
           </div>
+        ) : error ? (
+          <div className="max-w-xl mx-auto text-center py-12 px-6 rounded-3xl bg-red-50/70 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-300 space-y-3">
+            <i className="ri-error-warning-line text-3xl block"></i>
+            <p className="text-sm font-bold">{error}</p>
+            <button
+              type="button"
+              onClick={fetchPosts}
+              className="px-5 py-2.5 rounded-full bg-cecati text-white text-xs font-bold hover:bg-cecati-hover transition-colors cursor-pointer"
+            >
+              Reintentar
+            </button>
+          </div>
         ) : (
           <>
             {/* Aviso Destacado / Fijado (Banner Grande) */}
@@ -175,10 +206,14 @@ export default function Blog() {
               <div className="mb-12">
                 <div className="group relative rounded-3xl overflow-hidden bg-white dark:bg-[#161618] border border-slate-200 dark:border-[#2A2A2E] shadow-xl hover:shadow-2xl transition-all duration-300 grid grid-cols-1 lg:grid-cols-12">
                   <div className="lg:col-span-7 relative min-h-[280px] lg:min-h-[380px] overflow-hidden">
-                    <img
-                      src={pinnedPost.featuredImage}
-                      alt={pinnedPost.title}
+                    <SmartImage
+                      src={pinnedPost.featuredImage || ''}
+                      alt={pinnedPost.title || 'Aviso Destacado CECATI 122'}
+                      priority={true}
+                      imageWidth={800}
+                      sizes="(max-width: 1024px) 95vw, 680px"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      fallbackClassName="w-full h-full min-h-[280px] lg:min-h-[380px]"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent lg:hidden"></div>
                     <span className="absolute top-4 left-4 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500 text-white text-xs font-bold shadow-lg">
@@ -233,9 +268,13 @@ export default function Blog() {
                   >
                     {/* Imagen de Portada */}
                     <div className="relative h-48 overflow-hidden bg-slate-100 dark:bg-slate-800">
-                      <img
-                        src={post.featuredImage}
-                        alt={post.title}
+                      <SmartImage
+                        src={post.featuredImage || ''}
+                        alt={post.title || 'Publicación CECATI 122'}
+                        imageWidth={400}
+                        sizes="(max-width: 768px) 92vw, (max-width: 1024px) 46vw, 380px"
+                        width="400"
+                        height="225"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />
                       <div className="absolute top-3 left-3">

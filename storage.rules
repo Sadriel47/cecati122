@@ -2,32 +2,42 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
-    
-    function isAuthenticated() {
-      return request.auth != null;
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.admin == true
+        && request.auth.token.adminLevel in ['owner', 'backup'];
     }
 
     function isValidImage() {
-      return request.resource.size <= 5 * 1024 * 1024
+      return request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
     }
 
-    // Reglas para imágenes de cursos en /courses/{imageId}
+    // Imágenes de cursos en /courses/{imageId}
     match /courses/{imageId} {
       allow read: if true;
-      allow write, delete: if isAuthenticated() && isValidImage();
+      allow create, update: if isAdmin() && isValidImage();
+      allow delete: if isAdmin();
     }
 
-    // Reglas para imágenes de noticias / blog en /posts/{imageId}
+    // Imágenes de noticias / blog en /posts/{imageId}
     match /posts/{imageId} {
       allow read: if true;
-      allow write, delete: if isAuthenticated() && isValidImage();
+      allow create, update: if isAdmin() && isValidImage();
+      allow delete: if isAdmin();
     }
 
-    // Reglas para fotos / avatares de testimonios en /testimonials/{imageId}
+    // Fotos / avatares de testimonios en /testimonials/{imageId}
     match /testimonials/{imageId} {
       allow read: if true;
-      allow write, delete: if isAuthenticated() && isValidImage();
+      allow create, update: if isAdmin() && isValidImage();
+      allow delete: if isAdmin();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
     }
   }
 }

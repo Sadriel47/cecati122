@@ -9,29 +9,71 @@ import {
   deleteDoc,
   query,
   where,
+  orderBy,
+  startAfter,
   limit,
-  getCountFromServer,
+  documentId,
   serverTimestamp
 } from 'firebase/firestore';
-import {
-  ref,
-  uploadBytes,
-  getDownloadURL,
-  deleteObject
-} from 'firebase/storage';
-import { db, storage } from '../firebase/config';
-import { compressImage } from '../utils/imageCompressor';
+import { db } from '../firebase/config.js';
+import { getFirebaseStorageContext } from '../firebase/storage.js';
+import { compressImage } from '../utils/imageCompressor.js';
+import { isFirebaseStorageUrlOrPath } from '../utils/storageUtils.js';
+import { isValidImageSrc, validateCourseImageFile } from '../utils/imageUtils.js';
+import { validateCourseSchema, TOGGLEABLE_COURSE_STATUSES } from '../utils/securityUtils.js';
 
 const COURSES_COLLECTION = 'courses';
 
-// Memoria caché para cursos en cliente
+// Memoria caché para cursos y páginas en cliente
 let coursesCache = {};
+let coursesPageCache = {};
 let cacheTimestamps = {};
+let pageCacheTimestamps = {};
+let inFlightCourses = {};
+let inFlightCoursePages = {};
 const CACHE_TTL_MS = 12 * 60 * 1000; // 12 minutos de tiempo de vida (TTL)
 
 export function clearCoursesCache() {
   coursesCache = {};
+  coursesPageCache = {};
   cacheTimestamps = {};
+  pageCacheTimestamps = {};
+  inFlightCourses = {};
+  inFlightCoursePages = {};
+}
+
+function isCacheFresh(timestamp, now = Date.now()) {
+  return Boolean(timestamp) && (now - timestamp < CACHE_TTL_MS);
+}
+
+function findReusableFullFirstPage(listCacheKey, now = Date.now()) {
+  const prefix = `${listCacheKey}_`;
+  for (const [pageKey, entry] of Object.entries(coursesPageCache)) {
+    if (
+      pageKey.startsWith(prefix) &&
+      pageKey.endsWith('_first') &&
+      entry &&
+      entry.hasMore === false &&
+      isCacheFresh(pageCacheTimestamps[pageKey], now)
+    ) {
+      return {
+        courses: entry.courses,
+        timestamp: pageCacheTimestamps[pageKey],
+      };
+    }
+  }
+  return null;
+}
+
+function derivePageFromFullList(fullList, pageSize) {
+  const pageCourses = fullList.slice(0, pageSize);
+  const hasMore = fullList.length > pageSize;
+  const lastItem = pageCourses[pageCourses.length - 1];
+  return {
+    courses: pageCourses,
+    nextCursor: hasMore && lastItem?.id ? lastItem.id : null,
+    hasMore,
+  };
 }
 
 export const defaultCourses = [];
@@ -45,22 +87,38 @@ export async function seedDefaultCoursesToFirestore() {
  * @param {File} file - Image file to upload
  * @returns {Promise<{ url: string, path: string }>}
  */
-export async function uploadCourseImage(file) {
+export async function uploadCourseImage(file, deps = {}) {
   if (!file) return { url: '', path: '' };
 
+  const fileCheck = validateCourseImageFile(file);
+  if (!fileCheck.isValid) {
+    throw new Error(fileCheck.error);
+  }
+
+  const needsDynamicStorage = !deps.storageInstance || !deps.refFn || !deps.uploadBytesFn || !deps.getDownloadURLFn;
+  const storageCtx = needsDynamicStorage ? await getFirebaseStorageContext() : null;
+
+  const {
+    storageInstance = storageCtx?.storage,
+    compressFn = compressImage,
+    refFn = storageCtx?.ref,
+    uploadBytesFn = storageCtx?.uploadBytes,
+    getDownloadURLFn = storageCtx?.getDownloadURL,
+  } = deps;
+
   // Optimizar imagen antes de subir
-  const optimizedFile = await compressImage(file);
+  const optimizedFile = await compressFn(file);
   const timestamp = Date.now();
-  const cleanFileName = optimizedFile.name.replace(/[^a-zA-Z0-9.-]/g, '_');
+  const cleanFileName = (optimizedFile.name || file.name || 'course.jpg').replace(/[^a-zA-Z0-9.-]/g, '_');
   const storagePath = `courses/${timestamp}_${cleanFileName}`;
-  const storageRef = ref(storage, storagePath);
+  const storageRef = refFn(storageInstance, storagePath);
 
   try {
     const snapshot = await Promise.race([
-      uploadBytes(storageRef, optimizedFile),
+      uploadBytesFn(storageRef, optimizedFile),
       new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout de subida de imagen: el servidor tardó demasiado en responder')), 15000))
     ]);
-    const downloadUrl = await getDownloadURL(snapshot.ref);
+    const downloadUrl = await getDownloadURLFn(snapshot.ref);
 
     return {
       url: downloadUrl,
@@ -72,89 +130,249 @@ export async function uploadCourseImage(file) {
   }
 }
 
-if (typeof window !== 'undefined') {
-  window.testUpload = async () => {
-    try {
-      const fakeFile = new File(['hello'], 'test.png', { type: 'image/png' });
-      await uploadCourseImage(fakeFile);
-      document.body.setAttribute('data-test-error', 'success');
-    } catch (e) {
-      document.body.setAttribute('data-test-error', e.toString());
+/**
+ * Elimina una imagen de curso en Firebase Storage (ignora referencias externas).
+ * @param {string} storagePathOrUrl
+ * @param {Object} [deps]
+ * @returns {Promise<{ deleted: boolean, warning?: string }>}
+ */
+export async function deleteCourseImage(storagePathOrUrl, deps = {}) {
+  if (!isFirebaseStorageUrlOrPath(storagePathOrUrl, 'courses')) {
+    return { deleted: false };
+  }
+
+  const needsDynamicStorage = !deps.storageInstance || !deps.refFn || !deps.deleteObjectFn;
+  const storageCtx = needsDynamicStorage ? await getFirebaseStorageContext() : null;
+
+  const {
+    storageInstance = storageCtx?.storage,
+    refFn = storageCtx?.ref,
+    deleteObjectFn = storageCtx?.deleteObject,
+  } = deps;
+
+  try {
+    const imageRef = refFn(storageInstance, storagePathOrUrl);
+    await deleteObjectFn(imageRef);
+    return { deleted: true };
+  } catch (err) {
+    const code = err?.code || '';
+    if (code === 'storage/object-not-found') {
+      return { deleted: false };
     }
-  };
+    const warning = `No se pudo limpiar la imagen anterior en Storage: ${err?.message || 'error desconocido'}`;
+    console.warn(warning);
+    return { deleted: false, warning };
+  }
 }
 
 /**
- * Deletes a course image from Firebase Storage.
- * @param {string} storagePathOrUrl 
+ * Obtiene una página de cursos desde Firestore usando cursores (`limit` + `startAfter`).
+ * Propaga errores reales de Firestore sin ocultar fallos con `[]`.
+ * @param {Object} [options]
+ * @param {Object} [deps]
+ * @returns {Promise<{ courses: Array<Object>, nextCursor: any, hasMore: boolean }>}
  */
-export async function deleteCourseImage(storagePathOrUrl) {
-  if (!storagePathOrUrl) return;
+export async function getCoursesPage(options = {}, deps = {}) {
+  const {
+    category = 'todos',
+    publicOnly = true,
+    pageSize = 24,
+    cursor = null,
+    forceRefresh = false,
+  } = options;
 
-  try {
-    let imageRef;
-    if (storagePathOrUrl.startsWith('gs://') || storagePathOrUrl.startsWith('courses/')) {
-      imageRef = ref(storage, storagePathOrUrl);
-    } else {
-      imageRef = ref(storage, storagePathOrUrl);
+  const {
+    firestoreDb = db,
+    collectionFn = collection,
+    queryFn = query,
+    whereFn = where,
+    orderByFn = orderBy,
+    startAfterFn = startAfter,
+    limitFn = limit,
+    documentIdFn = documentId,
+    getDocsFn = getDocs,
+  } = deps;
+
+  const useCache = !deps.getDocsFn || deps.useCache === true;
+  const listCacheKey = `${category}_${publicOnly}`;
+  const cursorKey = cursor?.id || (typeof cursor === 'string' ? cursor : 'first');
+  const cacheKey = `${listCacheKey}_${pageSize}_${cursorKey}`;
+  const now = Date.now();
+
+  if (useCache && !forceRefresh) {
+    if (coursesPageCache[cacheKey] && isCacheFresh(pageCacheTimestamps[cacheKey], now)) {
+      return coursesPageCache[cacheKey];
     }
-    await deleteObject(imageRef);
-  } catch (err) {
-    console.warn("No se pudo eliminar la imagen de Storage:", err.message);
+
+    if (!cursor && coursesCache[listCacheKey] && isCacheFresh(cacheTimestamps[listCacheKey], now)) {
+      const derived = derivePageFromFullList(coursesCache[listCacheKey], pageSize);
+      coursesPageCache[cacheKey] = derived;
+      pageCacheTimestamps[cacheKey] = cacheTimestamps[listCacheKey];
+      return derived;
+    }
+
+    if (inFlightCoursePages[cacheKey]) {
+      return inFlightCoursePages[cacheKey];
+    }
+
+    if (!cursor && inFlightCourses[listCacheKey]) {
+      const fullList = await inFlightCourses[listCacheKey];
+      const derived = derivePageFromFullList(fullList, pageSize);
+      if (useCache) {
+        coursesPageCache[cacheKey] = derived;
+        pageCacheTimestamps[cacheKey] = Date.now();
+      }
+      return derived;
+    }
   }
+
+  const executeQuery = async () => {
+    const coursesRef = collectionFn(firestoreDb, COURSES_COLLECTION);
+    const constraints = [];
+
+    if (publicOnly) {
+      constraints.push(whereFn('status', '==', 'active'));
+    }
+
+    if (category && category !== 'todos') {
+      constraints.push(whereFn('category', '==', category));
+    }
+
+    constraints.push(orderByFn(documentIdFn()));
+
+    if (cursor) {
+      constraints.push(startAfterFn(cursor));
+    }
+
+    constraints.push(limitFn(pageSize + 1));
+
+    const q = queryFn(coursesRef, ...constraints);
+    const querySnapshot = await getDocsFn(q);
+    const rawDocs = querySnapshot.docs || [];
+
+    const hasMore = rawDocs.length > pageSize;
+    const pageDocs = hasMore ? rawDocs.slice(0, pageSize) : rawDocs;
+    const courses = pageDocs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
+    const nextCursor = hasMore ? pageDocs[pageDocs.length - 1] : null;
+
+    const result = { courses, nextCursor, hasMore };
+    if (useCache) {
+      const resolvedAt = Date.now();
+      coursesPageCache[cacheKey] = result;
+      pageCacheTimestamps[cacheKey] = resolvedAt;
+      if (!cursor && !hasMore) {
+        coursesCache[listCacheKey] = courses;
+        cacheTimestamps[listCacheKey] = resolvedAt;
+      }
+    }
+
+    return result;
+  };
+
+  if (!useCache) {
+    return executeQuery();
+  }
+
+  const promise = executeQuery().finally(() => {
+    if (inFlightCoursePages[cacheKey] === promise) {
+      delete inFlightCoursePages[cacheKey];
+    }
+  });
+  inFlightCoursePages[cacheKey] = promise;
+  return promise;
 }
 
 /**
  * Obtiene todos los cursos desde Firestore, opcionalmente filtrados por categoría y/o vista pública.
+ * Elimina el truncamiento silencioso de 24 cursos y propaga errores reales de consulta.
  * @param {string} [category] - Filtro de categoría
- * @param {boolean} [publicOnly] - Si es true, solo trae cursos activos y limita el resultado
+ * @param {boolean} [publicOnly] - Si es true, solo trae cursos activos
+ * @param {Object} [deps]
  * @returns {Promise<Array<Object>>}
  */
-export async function getCourses(category = 'todos', publicOnly = false) {
+export async function getCourses(category = 'todos', publicOnly = false, deps = {}) {
+  const useCache = !deps.getDocsFn || deps.useCache === true;
   const cacheKey = `${category}_${publicOnly}`;
   const now = Date.now();
 
-  // Retornar desde la caché si el TTL sigue siendo válido
-  if (coursesCache[cacheKey] && cacheTimestamps[cacheKey] && (now - cacheTimestamps[cacheKey] < CACHE_TTL_MS)) {
-    return coursesCache[cacheKey];
+  if (useCache) {
+    if (coursesCache[cacheKey] && isCacheFresh(cacheTimestamps[cacheKey], now)) {
+      return coursesCache[cacheKey];
+    }
+
+    const reusablePage = findReusableFullFirstPage(cacheKey, now);
+    if (reusablePage) {
+      coursesCache[cacheKey] = reusablePage.courses;
+      cacheTimestamps[cacheKey] = reusablePage.timestamp;
+      return reusablePage.courses;
+    }
+
+    if (inFlightCourses[cacheKey]) {
+      return inFlightCourses[cacheKey];
+    }
+
+    const matchingPageEntry = Object.entries(inFlightCoursePages).find(
+      ([pageKey]) => pageKey.startsWith(`${cacheKey}_`) && pageKey.endsWith('_first')
+    );
+    if (matchingPageEntry) {
+      const pageResult = await matchingPageEntry[1];
+      if (pageResult && pageResult.hasMore === false) {
+        return pageResult.courses;
+      }
+    }
   }
 
-  try {
-    const coursesRef = collection(db, COURSES_COLLECTION);
+  const {
+    firestoreDb = db,
+    collectionFn = collection,
+    queryFn = query,
+    whereFn = where,
+    getDocsFn = getDocs,
+  } = deps;
+
+  const executeQuery = async () => {
+    const coursesRef = collectionFn(firestoreDb, COURSES_COLLECTION);
     const constraints = [];
 
-    // Vista pública: Solo activos y limitar la carga inicial para cuidar cuotas
     if (publicOnly) {
-      constraints.push(where('status', '==', 'active'));
-      constraints.push(limit(24));
+      constraints.push(whereFn('status', '==', 'active'));
     }
 
     if (category && category !== 'todos') {
-      constraints.push(where('category', '==', category));
+      constraints.push(whereFn('category', '==', category));
     }
 
-    const q = query(coursesRef, ...constraints);
-    const querySnapshot = await getDocs(q);
+    const q = queryFn(coursesRef, ...constraints);
+    const querySnapshot = await getDocsFn(q);
 
     const courses = [];
-
     querySnapshot.forEach((docSnap) => {
       courses.push({ id: docSnap.id, ...docSnap.data() });
     });
 
-    if (!category || category === 'todos') {
+    if ((!category || category === 'todos') && typeof localStorage !== 'undefined') {
       localStorage.setItem('cecati_course_count', courses.length.toString());
     }
 
-    // Almacenar en la caché local
-    coursesCache[cacheKey] = courses;
-    cacheTimestamps[cacheKey] = now;
+    if (useCache) {
+      coursesCache[cacheKey] = courses;
+      cacheTimestamps[cacheKey] = Date.now();
+    }
 
     return courses;
-  } catch (error) {
-    console.error("Error al obtener cursos desde Firestore:", error);
-    return [];
+  };
+
+  if (!useCache) {
+    return executeQuery();
   }
+
+  const promise = executeQuery().finally(() => {
+    if (inFlightCourses[cacheKey] === promise) {
+      delete inFlightCourses[cacheKey];
+    }
+  });
+  inFlightCourses[cacheKey] = promise;
+  return promise;
 }
 
 /**
@@ -162,34 +380,16 @@ export async function getCourses(category = 'todos', publicOnly = false) {
  * @returns {Promise<number>}
  */
 export async function getCourseCount() {
-  let cachedCount = null;
-  try {
-    if (typeof localStorage !== 'undefined') {
-      cachedCount = localStorage.getItem('cecati_course_count');
-    }
-  } catch {
-    cachedCount = null;
-  }
+  const cachedCount = localStorage.getItem('cecati_course_count');
 
   try {
-    const coursesRef = collection(db, COURSES_COLLECTION);
-    const q = query(coursesRef, where('status', '==', 'active'));
-    const snapshot = await getCountFromServer(q);
-    const total = snapshot.data().count;
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('cecati_course_count', total.toString());
-      }
-    } catch {
-      // Ignorar errores de almacenamiento local para no impedir la respuesta de Firestore
-    }
+    const courses = await getCourses('todos', true);
+    const total = courses.length;
+    localStorage.setItem('cecati_course_count', total.toString());
     return total;
   } catch {
-    if (typeof cachedCount === 'string' && cachedCount.trim() !== '') {
-      const parsed = Number(cachedCount.trim());
-      if (Number.isSafeInteger(parsed) && parsed >= 0) {
-        return parsed;
-      }
+    if (cachedCount) {
+      return parseInt(cachedCount, 10);
     }
     return 0;
   }
@@ -216,89 +416,191 @@ export async function getCourseById(id) {
 }
 
 /**
- * Guarda (crea o actualiza) un curso en Firestore.
- * @param {Object} courseData 
- * @param {File|null} [imageFile] 
+ * Guarda (crea o actualiza) un curso en Firestore con reemplazo seguro de imagen en Storage.
+ * Orden obligatorio:
+ * 1) Subir nueva imagen (si aplica)
+ * 2) Guardar en Firestore
+ * 3) Solo después de confirmar Firestore, limpiar imagen anterior si pertenece a Storage.
+ *
+ * @param {Object} courseData
+ * @param {File|null} [imageFile]
+ * @param {Object} [deps]
  * @returns {Promise<Object>}
  */
-export async function saveCourse(courseData, imageFile = null) {
+export async function saveCourse(courseData, imageFile = null, deps = {}) {
+  const {
+    firestoreDb = db,
+    docFn = doc,
+    getDocFn = getDoc,
+    updateDocFn = updateDoc,
+    addDocFn = addDoc,
+    collectionFn = collection,
+    serverTimestampFn = serverTimestamp,
+    uploadImageFn = (file) => uploadCourseImage(file, deps),
+    deleteImageFn = (url) => deleteCourseImage(url, deps),
+  } = deps;
+
+  const trimmedInputImage = typeof courseData.image === 'string' ? courseData.image.trim() : '';
+  const validation = validateCourseSchema(
+    { ...courseData, image: trimmedInputImage },
+    { requireImage: !imageFile }
+  );
+  if (!validation.isValid) {
+    throw new Error(validation.errors[0]);
+  }
+
+  let previousImageUrl = courseData.previousImage || null;
+  if (courseData.id && previousImageUrl === null) {
+    try {
+      const existingSnap = await getDocFn(docFn(firestoreDb, COURSES_COLLECTION, courseData.id));
+      if (existingSnap.exists()) {
+        const existingData = existingSnap.data();
+        previousImageUrl = existingData.image || existingData.imageUrl || existingData.storagePath || '';
+      }
+    } catch {
+      previousImageUrl = '';
+    }
+  }
+
+  let uploadedResult = null;
+  let imageUrl = trimmedInputImage;
+  if (imageFile) {
+    uploadedResult = await uploadImageFn(imageFile);
+    imageUrl = uploadedResult.url;
+  }
+
+  if (!imageUrl || !isValidImageSrc(imageUrl)) {
+    throw new Error('Debes proporcionar una imagen válida para el curso.');
+  }
+
+  const payload = {
+    title: String(courseData.title).trim(),
+    category: String(courseData.category || 'tecnologia').trim(),
+    ...(courseData.specialtyId ? { specialtyId: String(courseData.specialtyId).trim() } : {}),
+    shift: String(courseData.shift || 'Matutino').trim(),
+    instructor: String(courseData.instructor || '').trim(),
+    startDate: String(courseData.startDate || '').trim(),
+    endDate: String(courseData.endDate || '').trim(),
+    formattedPeriod: courseData.formattedPeriod || '',
+    schedules: Array.isArray(courseData.schedules) ? courseData.schedules : [],
+    schedule: courseData.schedule || '',
+    requirements: courseData.requirements || '',
+    price: courseData.price,
+    image: imageUrl,
+    profile: courseData.profile || '',
+    syllabus: Array.isArray(courseData.syllabus) ? courseData.syllabus : [],
+    payments: Array.isArray(courseData.payments) ? courseData.payments : [],
+    status: courseData.status || 'active',
+    updatedAt: serverTimestampFn(),
+  };
+
+  let savedResult;
   try {
-    let imageUrl = courseData.image || '';
-
-    if (imageFile) {
-      const uploadResult = await uploadCourseImage(imageFile);
-      imageUrl = uploadResult.url;
-    }
-
-    const payload = {
-      title: courseData.title,
-      category: String(courseData.category || 'tecnologia'),
-      shift: String(courseData.shift || 'Matutino'),
-      instructor: String(courseData.instructor || ''),
-      startDate: String(courseData.startDate || ''),
-      endDate: courseData.endDate || '',
-      formattedPeriod: courseData.formattedPeriod || '',
-      schedules: courseData.schedules || [],
-      schedule: courseData.schedule || '',
-      requirements: courseData.requirements || '',
-      price: courseData.price || '$0 MXN',
-      image: imageUrl,
-      profile: courseData.profile || '',
-      syllabus: courseData.syllabus || [],
-      payments: courseData.payments || [],
-      status: courseData.status || 'active', // Guardar estado por defecto activo
-      updatedAt: serverTimestamp(),
-    };
-
-    // Invalidar caché
-    clearCoursesCache();
-
     if (courseData.id) {
-      const docRef = doc(db, COURSES_COLLECTION, courseData.id);
-      await updateDoc(docRef, payload);
-      return { id: courseData.id, ...payload };
+      const docRef = docFn(firestoreDb, COURSES_COLLECTION, courseData.id);
+      await updateDocFn(docRef, payload);
+      savedResult = { id: courseData.id, ...payload };
     } else {
-      payload.createdAt = serverTimestamp();
-      const docRef = await addDoc(collection(db, COURSES_COLLECTION), payload);
-      return { id: docRef.id, ...payload };
+      payload.createdAt = serverTimestampFn();
+      const docRef = await addDocFn(collectionFn(firestoreDb, COURSES_COLLECTION), payload);
+      savedResult = { id: docRef.id, ...payload };
     }
+    clearCoursesCache();
   } catch (error) {
+    // Si falló Firestore tras subir una nueva imagen, NO tocar la imagen anterior;
+    // intentar limpiar solo la nueva imagen recién subida.
+    if (uploadedResult?.path) {
+      await deleteImageFn(uploadedResult.path).catch(() => {});
+    }
     console.error("Error al guardar curso en Firestore:", error);
     throw error;
   }
+
+  // Solo tras confirmar Firestore, limpiar la imagen anterior si fue reemplazada y pertenece a Storage
+  if (
+    courseData.id &&
+    previousImageUrl &&
+    previousImageUrl !== imageUrl &&
+    isFirebaseStorageUrlOrPath(previousImageUrl, 'courses')
+  ) {
+    const cleanup = await deleteImageFn(previousImageUrl);
+    if (cleanup?.warning) {
+      savedResult.storageCleanupWarning = cleanup.warning;
+    }
+  }
+
+  return savedResult;
 }
 
 /**
- * Elimina un curso de Firestore.
- * @param {string} id 
- * @param {string} [imageUrl] 
+ * Actualiza explícitamente el estado operativo de un curso ('active' | 'inactive').
+ * @param {string} id
+ * @param {'active' | 'inactive'} nextStatus
+ * @param {Object} [deps]
  */
-export async function deleteCourse(id, imageUrl = null) {
+export async function updateCourseStatus(id, nextStatus, deps = {}) {
+  if (!id || typeof id !== 'string') {
+    throw new Error('Se requiere el identificador del curso.');
+  }
+  if (!TOGGLEABLE_COURSE_STATUSES.includes(nextStatus)) {
+    throw new Error("Estado inválido: solo se permite alternar entre 'active' e 'inactive'.");
+  }
+
+  const {
+    firestoreDb = db,
+    docFn = doc,
+    updateDocFn = updateDoc,
+    serverTimestampFn = serverTimestamp,
+  } = deps;
+
+  const docRef = docFn(firestoreDb, COURSES_COLLECTION, id);
+  await updateDocFn(docRef, {
+    status: nextStatus,
+    updatedAt: serverTimestampFn(),
+  });
+  clearCoursesCache();
+  return { id, status: nextStatus };
+}
+
+/**
+ * Elimina un curso de Firestore y posteriormente intenta limpiar su imagen en Storage.
+ * @param {string} id
+ * @param {string} [imageUrl]
+ * @param {Object} [deps]
+ */
+export async function deleteCourse(id, imageUrl = null, deps = {}) {
+  const {
+    firestoreDb = db,
+    docFn = doc,
+    getDocFn = getDoc,
+    deleteDocFn = deleteDoc,
+    deleteImageFn = (url) => deleteCourseImage(url, deps),
+  } = deps;
+
   try {
-    const docRef = doc(db, COURSES_COLLECTION, id);
-    const docSnap = await getDoc(docRef);
+    const docRef = docFn(firestoreDb, COURSES_COLLECTION, id);
     let urlToDelete = imageUrl;
 
-    if (docSnap.exists()) {
-      const data = docSnap.data();
-      // Verificar si contiene imageUrl, storagePath, o image
-      urlToDelete = data.image || data.imageUrl || data.storagePath || urlToDelete;
-    }
-
-    if (urlToDelete && (urlToDelete.includes('firebasestorage.googleapis.com') || urlToDelete.startsWith('gs://') || urlToDelete.startsWith('courses/'))) {
-      try {
-        const imageRef = ref(storage, urlToDelete);
-        await deleteObject(imageRef);
-      } catch (err) {
-        console.warn("No se pudo eliminar la imagen de Storage:", err.message);
+    if (!urlToDelete) {
+      const docSnap = await getDocFn(docRef);
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        urlToDelete = data.image || data.imageUrl || data.storagePath || '';
       }
     }
 
-    // Invalidar caché
+    await deleteDocFn(docRef);
     clearCoursesCache();
 
-    await deleteDoc(docRef);
-    return true;
+    let storageCleanupWarning;
+    if (isFirebaseStorageUrlOrPath(urlToDelete, 'courses')) {
+      const cleanup = await deleteImageFn(urlToDelete);
+      if (cleanup?.warning) {
+        storageCleanupWarning = cleanup.warning;
+      }
+    }
+
+    return storageCleanupWarning ? { ok: true, storageCleanupWarning } : true;
   } catch (error) {
     console.error("Error al eliminar curso de Firestore:", error);
     throw error;

@@ -1,10 +1,11 @@
 /**
- * Utilidades de búsqueda, normalización de texto y catálogo de especialidades del CECATI 122.
+ * Utilidades de búsqueda y normalización de texto para CECATI 122.
+ * Las listas de categorías y especialidades provienen dinámicamente de CatalogContext.
  */
 
 /**
  * Normaliza una cadena de texto eliminando acentos, diacríticos y convirtiendo a minúsculas.
- * @param {string} str 
+ * @param {string} str
  * @returns {string}
  */
 export function normalizeText(str) {
@@ -17,169 +18,35 @@ export function normalizeText(str) {
 }
 
 /**
- * Catálogo enriquecido de especialidades y sinónimos para el buscador.
- */
-export const SPECIALTIES = [
-  {
-    id: 'automotriz',
-    label: 'Mecánica Automotriz',
-    shortLabel: 'Mecánica',
-    icon: 'ri-tools-line',
-    keywords: [
-      'automotriz', 'mecanica', 'mecanico', 'mecánica', 'mecanica automotriz',
-      'autos', 'auto', 'carro', 'carros', 'automovil', 'motores', 'motor',
-      'frenos', 'afinacion', 'afinación', 'suspension', 'suspensión',
-      'electricidad automotriz', 'transmisiones', 'diagnostico'
-    ]
-  },
-  {
-    id: 'estilismo',
-    label: 'Estilismo y Belleza',
-    shortLabel: 'Estilismo',
-    icon: 'ri-scissors-line',
-    keywords: [
-      'estilismo', 'belleza', 'estilista', 'corte', 'corte de cabello', 'peinado',
-      'peinados', 'maquillaje', 'cosmetologia', 'cosmetología', 'unas', 'uñas',
-      'manicura', 'pedicura', 'barberia', 'barbería', 'barber', 'colorimetria',
-      'colorimetría', 'tintes', 'pestañas', 'cejas'
-    ]
-  },
-  {
-    id: 'tecnologia',
-    label: 'Tecnología e Informática',
-    shortLabel: 'Tecnología',
-    icon: 'ri-computer-line',
-    keywords: [
-      'tecnologia', 'tecnología', 'informatica', 'informática', 'computacion', 'computación',
-      'sistemas', 'computadora', 'computadoras', 'pc', 'laptop', 'programacion', 'programación',
-      'ofimatica', 'ofimática', 'excel', 'word', 'office', 'software', 'redes', 'soporte tecnico'
-    ]
-  },
-  {
-    id: 'gastronomia',
-    label: 'Gastronomía y Alimentos',
-    shortLabel: 'Gastronomía',
-    icon: 'ri-cake-3-line',
-    keywords: [
-      'gastronomia', 'gastronomía', 'cocina', 'cocinero', 'chef', 'reposteria', 'repostería',
-      'panaderia', 'panadería', 'pasteleria', 'pastelería', 'alimentos', 'bebidas', 'platillos',
-      'postres', 'repostero', 'panadero'
-    ]
-  },
-  {
-    id: 'textil',
-    label: 'Textil y Confección',
-    shortLabel: 'Textil',
-    icon: 'ri-shirt-line',
-    keywords: [
-      'textil', 'confeccion', 'confección', 'costura', 'corte y confeccion', 'corte y confección',
-      'diseño de modas', 'patronaje', 'modista', 'sastre', 'ropa', 'prendas', 'costurera', 'telas'
-    ]
-  },
-  {
-    id: 'administracion',
-    label: 'Administración y Contabilidad',
-    shortLabel: 'Administración',
-    icon: 'ri-briefcase-line',
-    keywords: [
-      'administracion', 'administración', 'administrador', 'contabilidad', 'contable', 'finanzas',
-      'recursos humanos', 'rh', 'negocios', 'gestion', 'gestión', 'auxiliar contable'
-    ]
-  },
-  {
-    id: 'idiomas',
-    label: 'Idiomas (Inglés)',
-    shortLabel: 'Idiomas',
-    icon: 'ri-global-line',
-    keywords: [
-      'idiomas', 'idioma', 'ingles', 'inglés', 'english', 'conversacion', 'conversación',
-      'gramatica', 'frances', 'francés'
-    ]
-  },
-  {
-    id: 'electricidad',
-    label: 'Electricidad y Electrónica',
-    shortLabel: 'Electricidad',
-    icon: 'ri-flashlight-line',
-    keywords: [
-      'electricidad', 'electrico', 'eléctrico', 'electronica', 'electrónica',
-      'instalaciones electricas', 'circuitos', 'electricista'
-    ]
-  },
-  {
-    id: 'soldadura',
-    label: 'Soldadura y Pailería',
-    shortLabel: 'Soldadura',
-    icon: 'ri-fire-line',
-    keywords: [
-      'soldadura', 'soldar', 'herreria', 'herrería', 'paileria', 'pailería', 'soldador'
-    ]
-  },
-  {
-    id: 'refrigeracion',
-    label: 'Refrigeración y Climas',
-    shortLabel: 'Refrigeración',
-    icon: 'ri-temp-cold-line',
-    keywords: [
-      'refrigeracion', 'refrigeración', 'climas', 'aire acondicionado', 'refrigerador'
-    ]
-  }
-];
-
-/**
- * Obtiene el objeto de especialidad correspondiente a una clave de categoría o texto.
- * @param {string} categoryKey 
- * @returns {object|null}
- */
-export function getSpecialtyInfo(categoryKey) {
-  if (!categoryKey) return null;
-  const keyNorm = normalizeText(categoryKey);
-  return SPECIALTIES.find(s => normalizeText(s.id) === keyNorm || normalizeText(s.shortLabel) === keyNorm) || null;
-}
-
-/**
- * Obtiene la etiqueta visible amigable de una categoría.
- * @param {string} categoryKey 
- * @returns {string}
- */
-export function getCategoryLabel(categoryKey) {
-  if (!categoryKey) return 'General';
-  const found = getSpecialtyInfo(categoryKey);
-  if (found) return found.label;
-  return categoryKey.charAt(0).toUpperCase() + categoryKey.slice(1);
-}
-
-/**
- * Obtiene el icono de RemixIcon para una categoría.
- * @param {string} categoryKey 
- * @returns {string}
- */
-export function getCategoryIcon(categoryKey) {
-  if (!categoryKey) return 'ri-book-open-line';
-  const found = getSpecialtyInfo(categoryKey);
-  return found ? found.icon : 'ri-book-open-line';
-}
-
-/**
- * Evalúa si un término coincide con una especialidad de forma relevante y precisa.
+ * Evalúa si un término coincide con una especialidad dinámica del catálogo.
+ * @param {Object} spec
+ * @param {string} termNorm
+ * @returns {boolean}
  */
 function isSpecialtyMatch(spec, termNorm) {
-  if (!termNorm || termNorm.length < 2) return false;
+  if (!spec || !termNorm || termNorm.length < 2) return false;
 
   const sIdNorm = normalizeText(spec.id);
-  const sLabelNorm = normalizeText(spec.label);
+  const sNameNorm = normalizeText(spec.name);
   const sShortNorm = normalizeText(spec.shortLabel);
 
-  if (sIdNorm.startsWith(termNorm) || sLabelNorm.startsWith(termNorm) || sShortNorm.startsWith(termNorm)) {
+  if (
+    sIdNorm.startsWith(termNorm) ||
+    sNameNorm.startsWith(termNorm) ||
+    sShortNorm.startsWith(termNorm)
+  ) {
     return true;
   }
 
-  if (termNorm.length >= 3 && (sIdNorm.includes(termNorm) || sLabelNorm.includes(termNorm) || sShortNorm.includes(termNorm))) {
+  if (
+    termNorm.length >= 3 &&
+    (sIdNorm.includes(termNorm) || sNameNorm.includes(termNorm) || sShortNorm.includes(termNorm))
+  ) {
     return true;
   }
 
-  // Verificar palabras clave con coincidencia precisa
-  return spec.keywords.some(k => {
+  const keywords = Array.isArray(spec.keywords) ? spec.keywords : [];
+  return keywords.some((k) => {
     const kNorm = normalizeText(k);
     if (kNorm.startsWith(termNorm)) return true;
     if (termNorm.length >= 4 && kNorm.includes(termNorm)) return true;
@@ -188,39 +55,54 @@ function isSpecialtyMatch(spec, termNorm) {
 }
 
 /**
- * Evalúa si un curso coincide con un término de búsqueda ignorando acentos y mayúsculas/minúsculas.
- * @param {object} course 
- * @param {string} searchTerm 
+ * Evalúa si un curso coincide con un término de búsqueda usando el catálogo dinámico.
+ * @param {Object} course
+ * @param {string} searchTerm
+ * @param {{ specialties?: Array, categories?: Array }} [catalog]
  * @returns {boolean}
  */
-export function courseMatchesSearch(course, searchTerm) {
+export function courseMatchesSearch(course, searchTerm, catalog = {}) {
   if (!searchTerm || !searchTerm.trim()) return true;
   if (!course) return false;
 
   const termNorm = normalizeText(searchTerm);
   if (!termNorm) return true;
 
-  // 1. Coincidencia en título del curso
+  // 1. Título del curso
   if (normalizeText(course.title).includes(termNorm)) return true;
 
-  // 2. Coincidencia directa en categoría
-  const catNorm = normalizeText(course.category);
-  if (catNorm.includes(termNorm)) return true;
+  // 2. Especialidad y categoría dinámicas
+  const specialties = Array.isArray(catalog?.specialties) ? catalog.specialties : [];
+  const categories = Array.isArray(catalog?.categories) ? catalog.categories : [];
 
-  // 3. Diccionario de especialidades
-  const matchedSpecialties = SPECIALTIES.filter(s => isSpecialtyMatch(s, termNorm));
-  const isCourseInMatchedSpecialty = matchedSpecialties.some(s => normalizeText(s.id) === catNorm);
-  if (isCourseInMatchedSpecialty) return true;
+  if (course.specialtyId && specialties.length > 0) {
+    const spec = specialties.find((s) => s.id === course.specialtyId);
+    if (spec) {
+      if (isSpecialtyMatch(spec, termNorm)) return true;
+      const cat = categories.find((c) => c.id === spec.categoryId);
+      if (cat && normalizeText(cat.name).includes(termNorm)) return true;
+    }
+  } else if (specialties.length > 0) {
+    // Compatibilidad legacy por clave si no hay specialtyId aún
+    const catNorm = normalizeText(course.category);
+    const matchedSpecs = specialties.filter((s) => isSpecialtyMatch(s, termNorm));
+    if (matchedSpecs.some((s) => normalizeText(s.id) === catNorm)) {
+      return true;
+    }
+  }
 
-  // 4. Perfil de egreso / descripción
+  // 3. Categoría legacy directa
+  if (course.category && normalizeText(course.category).includes(termNorm)) return true;
+
+  // 4. Perfil de egreso
   if (course.profile && normalizeText(course.profile).includes(termNorm)) return true;
 
-  // 5. Temario (syllabus)
-  if (Array.isArray(course.syllabus) && course.syllabus.some(mod => normalizeText(mod).includes(termNorm))) {
+  // 5. Temario
+  if (Array.isArray(course.syllabus) && course.syllabus.some((mod) => normalizeText(mod).includes(termNorm))) {
     return true;
   }
 
-  // 6. Instructor / Profesor
+  // 6. Instructor
   if (course.instructor && normalizeText(course.instructor).includes(termNorm)) return true;
 
   // 7. Horario o Turno
@@ -231,39 +113,54 @@ export function courseMatchesSearch(course, searchTerm) {
 }
 
 /**
- * Obtiene sugerencias simplificadas y limpias para el buscador.
- * @param {Array} courses 
- * @param {string} query 
- * @param {number} maxCourses 
- * @returns {{ specialty: Object|null, courses: Array }}
+ * Obtiene sugerencias de búsqueda usando especialidades activas del catálogo dinámico.
+ * @param {Array<Object>} courses
+ * @param {string} query
+ * @param {number} [maxCourses=5]
+ * @param {{ specialties?: Array, categories?: Array }} [catalog]
+ * @returns {{ specialty: Object|null, courses: Array<Object> }}
  */
-export function getSearchSuggestions(courses = [], query = '', maxCourses = 5) {
+export function getSearchSuggestions(courses = [], query = '', maxCourses = 5, catalog = {}) {
   if (!query || !query.trim()) {
     return { specialty: null, courses: [] };
   }
 
   const termNorm = normalizeText(query);
-  if (!termNorm || termNorm.length < 2) return { specialty: null, courses: [] };
+  if (!termNorm || termNorm.length < 2) {
+    return { specialty: null, courses: [] };
+  }
 
-  // Buscar si coincide con una especialidad específica relevante
-  const matchedSpec = SPECIALTIES.find(s => isSpecialtyMatch(s, termNorm));
+  const specialties = Array.isArray(catalog?.specialties) ? catalog.specialties : [];
+  const categories = Array.isArray(catalog?.categories) ? catalog.categories : [];
+
+  const activeSpecs = specialties.filter((s) => {
+    if (!s.active) return false;
+    const parent = categories.find((c) => c.id === s.categoryId);
+    return !categories.length || Boolean(parent && parent.active);
+  });
+
+  const matchedSpec = activeSpecs.find((s) => isSpecialtyMatch(s, termNorm)) || null;
   let specialtyInfo = null;
 
   if (matchedSpec) {
-    const count = courses.filter(c => normalizeText(c.category) === normalizeText(matchedSpec.id)).length;
+    const count = courses.filter((c) => {
+      if (c.specialtyId) return c.specialtyId === matchedSpec.id;
+      return normalizeText(c.category) === normalizeText(matchedSpec.id);
+    }).length;
+
     specialtyInfo = {
       ...matchedSpec,
-      courseCount: count
+      label: matchedSpec.name,
+      courseCount: count,
     };
   }
 
-  // Buscar cursos coincidentes (ordenando por prioridad: primero los del título, luego categoría)
   const matchingCourses = courses
-    .filter(c => courseMatchesSearch(c, query))
+    .filter((c) => courseMatchesSearch(c, query, { specialties, categories }))
     .slice(0, maxCourses);
 
   return {
     specialty: specialtyInfo,
-    courses: matchingCourses
+    courses: matchingCourses,
   };
 }

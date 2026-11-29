@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { doc, writeBatch } from 'firebase/firestore';
-import { db } from '../../firebase/config';
+import { purgePreRegistrations } from '../../services/registrationService';
 
 /**
  * Componente para depuración de pre-registros y exportación a CSV optimizada.
@@ -10,6 +9,7 @@ export function PreregistrationCleanup({
   registrations,
   filteredRegistrations,
   setRegistrations,
+  canPurge = true,
   showToast
 }) {
   const [isConfirming, setIsConfirming] = useState(false);
@@ -93,37 +93,37 @@ export function PreregistrationCleanup({
       const dbPurgeable = purgeableList.filter(r => !r.id.startsWith('local_'));
       const localPurgeable = purgeableList.filter(r => r.id.startsWith('local_'));
 
-      // Purgar en Firestore en bloques de máximo 400 operaciones
-      const batchSize = 400;
-      for (let i = 0; i < dbPurgeable.length; i += batchSize) {
-        const chunk = dbPurgeable.slice(i, i + batchSize);
-        const batch = writeBatch(db);
-        
-        chunk.forEach(reg => {
-          const docRef = doc(db, 'preRegistrations', reg.id);
-          batch.delete(docRef);
-        });
-
-        await batch.commit();
+      if (dbPurgeable.length > 0) {
+        await purgePreRegistrations(dbPurgeable.map(r => r.id));
       }
 
       // Eliminar registros offline de localStorage
       if (localPurgeable.length > 0) {
         const local = JSON.parse(localStorage.getItem('cecati_preregistrations') || '[]');
-        const localIds = localPurgeable.map(r => r.id);
-        const updatedLocal = local.filter(r => !localIds.includes(r.id));
+        const localIds = new Set(localPurgeable.map(r => r.id));
+        const updatedLocal = local.filter(r => !localIds.has(r.id));
         localStorage.setItem('cecati_preregistrations', JSON.stringify(updatedLocal));
       }
 
       // Actualizar estado local inmediatamente sin recargar la colección
-      const purgedIds = purgeableList.map(r => r.id);
-      setRegistrations(prev => prev.filter(r => !purgedIds.includes(r.id)));
+      const purgedIds = new Set(purgeableList.map(r => r.id));
+      setRegistrations(prev => prev.filter(r => !purgedIds.has(r.id)));
 
       showToast?.(`Se purgaron ${purgeableCount} registros correctamente`);
       setIsConfirming(false);
     } catch (error) {
       console.error("Error al purgar registros:", error);
-      showToast?.("Error al purgar algunos registros de Firestore", "error");
+      const confirmedRemoteIds = Array.isArray(error?.deletedIds) ? error.deletedIds : [];
+      if (confirmedRemoteIds.length > 0) {
+        const confirmedSet = new Set(confirmedRemoteIds);
+        setRegistrations(prev => prev.filter(r => !confirmedSet.has(r.id)));
+        showToast?.(
+          `Purga parcial: se eliminaron ${confirmedRemoteIds.length} de ${error?.requestedCount || purgeableCount} registros remotos antes del error.`,
+          "error"
+        );
+      } else {
+        showToast?.(error?.message || "Error al purgar algunos registros de Firestore", "error");
+      }
     } finally {
       setIsPurging(false);
     }
@@ -152,23 +152,25 @@ export function PreregistrationCleanup({
         </button>
 
         {/* Botón de Purga */}
-        <button
-          onClick={() => {
-            if (purgeableCount === 0) {
-              showToast?.("No hay registros atendidos o antiguos para purgar", "info");
-              return;
-            }
-            setIsConfirming(true);
-          }}
-          className={`px-4 py-2 rounded-xl text-white font-bold text-xs shadow-md transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 ${
-            purgeableCount > 0 
-              ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-900/10 hover:shadow-rose-900/25' 
-              : 'bg-gray-400 dark:bg-gray-600 cursor-not-allowed opacity-60'
-          }`}
-        >
-          <i className="ri-delete-bin-3-line text-sm"></i>
-          <span>Purgar Atendidos / Antiguos ({purgeableCount})</span>
-        </button>
+        {canPurge && (
+          <button
+            onClick={() => {
+              if (purgeableCount === 0) {
+                showToast?.("No hay registros atendidos o antiguos para purgar", "info");
+                return;
+              }
+              setIsConfirming(true);
+            }}
+            className={`px-4 py-2 rounded-xl text-white font-bold text-xs shadow-md transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 ${
+              purgeableCount > 0
+                ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-900/10 hover:shadow-rose-900/25'
+                : 'bg-gray-400 dark:bg-gray-600 cursor-not-allowed opacity-60'
+            }`}
+          >
+            <i className="ri-delete-bin-3-line text-sm"></i>
+            <span>Purgar Atendidos / Antiguos ({purgeableCount})</span>
+          </button>
+        )}
       </div>
 
       {/* Modal de Confirmación para Purga */}

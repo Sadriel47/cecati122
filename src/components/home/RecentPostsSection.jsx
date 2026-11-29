@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { SmartImage } from '../common/SmartImage';
 
 export function RecentPostsSection({ recentPosts }) {
   if (!recentPosts || recentPosts.length === 0) return null;
@@ -31,9 +32,9 @@ export function RecentPostsSection({ recentPosts }) {
               className="group flex flex-col bg-white dark:bg-[#161618] rounded-2xl overflow-hidden border border-slate-200 dark:border-[#2A2A2E] shadow-sm hover:shadow-xl transition-all duration-300"
             >
               <div className="relative h-48 overflow-hidden bg-slate-100 dark:bg-slate-800">
-                <img
-                  src={post.featuredImage}
-                  alt={post.title}
+                <SmartImage
+                  src={post.featuredImage || ''}
+                  alt={post.title || 'Publicación CECATI 122'}
                   loading="lazy"
                   decoding="async"
                   width="400"

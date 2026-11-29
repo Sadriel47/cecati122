@@ -1,20 +1,8 @@
 import { useEffect, useRef } from 'react';
+import { useCatalog } from '../../context/CatalogContext';
 import { CourseDetailTabs } from './CourseDetailTabs';
 import { CourseSidebarInfo } from './CourseSidebarInfo';
-
-function getCategoryLabel(cat) {
-  if (!cat) return 'General';
-  switch (cat.toLowerCase()) {
-    case 'tecnologia': return 'Tecnología';
-    case 'textil': return 'Textil';
-    case 'gastronomia': return 'Gastronomía';
-    case 'administracion': return 'Administración';
-    case 'automotriz': return 'Automotriz';
-    case 'estilismo': return 'Estilismo y Belleza';
-    case 'idiomas': return 'Idiomas';
-    default: return cat.charAt(0).toUpperCase() + cat.slice(1);
-  }
-}
+import { SmartImage } from '../common/SmartImage';
 
 export function PreRegisterModal({
   selectedCourse,
@@ -32,6 +20,7 @@ export function PreRegisterModal({
   lastRegistered,
   handleRegisterSubmit
 }) {
+  const { getCourseCategoryBadge } = useCatalog();
   const contentRef = useRef(null);
   const modalOverlayRef = useRef(null);
   const topAnchorRef = useRef(null);
@@ -77,9 +66,9 @@ export function PreRegisterModal({
 
         {/* Header con Imagen */}
         <div className="relative h-36 sm:h-52 overflow-hidden shrink-0">
-          <img
-            src={selectedCourse.image || 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?q=80'}
-            alt={selectedCourse.title}
+          <SmartImage
+            src={selectedCourse.image || ''}
+            alt={selectedCourse.title || 'Curso CECATI 122'}
             className="w-full h-full object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/60 to-black/30"></div>
@@ -94,8 +83,8 @@ export function PreRegisterModal({
 
           <div className="absolute bottom-3 left-4 right-4 sm:bottom-5 sm:left-6 sm:right-6 z-10 space-y-1 sm:space-y-2 text-white">
             <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold bg-cecati text-white shadow-sm capitalize">
-                {getCategoryLabel(selectedCourse.category)}
+              <span className="px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold bg-cecati text-white shadow-sm">
+                {getCourseCategoryBadge(selectedCourse).fullLabel}
               </span>
               <span className="px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-white/20 backdrop-blur-md border border-white/20 text-gray-200">
                 Validez Oficial SEP

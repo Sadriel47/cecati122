@@ -6,7 +6,9 @@ export function PreRegistrationsTab({
   registrations,
   setRegistrations,
   loadingRegs,
+  onRefresh,
   onStatusChange,
+  canPurge = true,
   showToast
 }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -43,6 +45,19 @@ export function PreRegistrationsTab({
             Gestiona el estatus de las solicitudes enviadas por los alumnos desde la página web.
           </p>
         </div>
+
+        {onRefresh && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loadingRegs}
+            title="Actualizar solicitudes desde Firestore"
+            className="px-4 py-2.5 rounded-full bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 font-bold text-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <i className={`ri-refresh-line ${loadingRegs ? 'ri-spin' : ''}`}></i>
+            <span>Actualizar</span>
+          </button>
+        )}
       </div>
 
       {/* Utilidad de Depuración y Optimización de Cuotas */}
@@ -50,6 +65,7 @@ export function PreRegistrationsTab({
         registrations={registrations}
         filteredRegistrations={filteredRegs}
         setRegistrations={setRegistrations}
+        canPurge={canPurge}
         showToast={showToast}
       />
 

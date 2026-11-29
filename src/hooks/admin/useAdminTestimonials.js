@@ -5,10 +5,16 @@ import {
   deleteTestimonial as deleteTestimonialFromDb,
   toggleTestimonialStatus
 } from '../../services/db';
+import {
+  applySavedEntityToList,
+  applyToggledStatusToList,
+  applyDeletedEntityFromList,
+} from '../../utils/adminMutationState';
 
 export function useAdminTestimonials({ showToast, setConfirmModal, fetchStorageInfo }) {
   const [testimonials, setTestimonials] = useState([]);
   const [loadingTestimonials, setLoadingTestimonials] = useState(false);
+  const [testimonialsError, setTestimonialsError] = useState(null);
   const [isTestimonialModalOpen, setIsTestimonialModalOpen] = useState(false);
   const [currentTestimonial, setCurrentTestimonial] = useState(null);
   const [savingTestimonial, setSavingTestimonial] = useState(false);
@@ -22,12 +28,14 @@ export function useAdminTestimonials({ showToast, setConfirmModal, fetchStorageI
   const [tAvatar, setTAvatar] = useState('');
   const [tAvatarFile, setTAvatarFile] = useState(null);
 
-  const fetchTestimonials = useCallback(async () => {
+  const fetchTestimonials = useCallback(async ({ forceRefresh = false } = {}) => {
     setLoadingTestimonials(true);
+    setTestimonialsError(null);
     try {
-      const data = await getAllTestimonialsAdmin();
+      const data = await getAllTestimonialsAdmin({ forceRefresh });
       setTestimonials(data);
-    } catch {
+    } catch (err) {
+      setTestimonialsError(err?.message || "No se pudieron cargar los testimonios.");
       showToast?.("Error cargando testimonios", "error");
     } finally {
       setLoadingTestimonials(false);
@@ -65,6 +73,7 @@ export function useAdminTestimonials({ showToast, setConfirmModal, fetchStorageI
 
   const handleSaveTestimonial = async (e) => {
     e.preventDefault();
+    if (savingTestimonial) return;
     setSavingTestimonial(true);
     const testimonialData = {
       studentName: tStudentName,
@@ -74,17 +83,21 @@ export function useAdminTestimonials({ showToast, setConfirmModal, fetchStorageI
       rating: tRating,
       status: tStatus,
       avatar: tAvatar,
+      ...(currentTestimonial?.avatar ? { previousAvatar: currentTestimonial.avatar } : {}),
     };
     if (currentTestimonial) testimonialData.id = currentTestimonial.id;
 
     try {
-      await saveTestimonialToDb(testimonialData, tAvatarFile);
-      showToast?.(currentTestimonial ? "Testimonio actualizado" : "Testimonio guardado");
+      const saved = await saveTestimonialToDb(testimonialData, tAvatarFile);
+      setTestimonials((prev) => applySavedEntityToList(prev, saved, currentTestimonial));
+      if (saved?.storageCleanupWarning) {
+        showToast?.(`Testimonio guardado, pero ${saved.storageCleanupWarning}`, "error");
+      } else {
+        showToast?.(currentTestimonial ? "Testimonio actualizado" : "Testimonio guardado");
+      }
       closeTestimonialModal();
-      fetchTestimonials();
-      fetchStorageInfo?.();
-    } catch {
-      showToast?.("Error al guardar testimonio", "error");
+    } catch (err) {
+      showToast?.(err?.message || "Error al guardar testimonio", "error");
     } finally {
       setSavingTestimonial(false);
     }
@@ -92,11 +105,14 @@ export function useAdminTestimonials({ showToast, setConfirmModal, fetchStorageI
 
   const handleToggleTestimonialStatus = async (id, currentStatus) => {
     try {
-      await toggleTestimonialStatus(id, currentStatus);
+      const resultStatus = await toggleTestimonialStatus(id, currentStatus);
+      const nextStatus = typeof resultStatus === 'string'
+        ? resultStatus
+        : (currentStatus === 'published' ? 'draft' : 'published');
+      setTestimonials((prev) => applyToggledStatusToList(prev, id, nextStatus));
       showToast?.("Estado de testimonio actualizado");
-      fetchTestimonials();
-    } catch {
-      showToast?.("Error al cambiar estado de testimonio", "error");
+    } catch (err) {
+      showToast?.(err?.message || "Error al cambiar estado de testimonio", "error");
     }
   };
 
@@ -109,11 +125,10 @@ export function useAdminTestimonials({ showToast, setConfirmModal, fetchStorageI
       onConfirm: async () => {
         try {
           await deleteTestimonialFromDb(id);
+          setTestimonials((prev) => applyDeletedEntityFromList(prev, id));
           showToast?.("Testimonio eliminado");
-          fetchTestimonials();
-          fetchStorageInfo?.();
-        } catch {
-          showToast?.("Error al eliminar testimonio", "error");
+        } catch (err) {
+          showToast?.(err?.message || "Error al eliminar testimonio", "error");
         }
       }
     });
@@ -122,6 +137,7 @@ export function useAdminTestimonials({ showToast, setConfirmModal, fetchStorageI
   return {
     testimonials,
     loadingTestimonials,
+    testimonialsError,
     fetchTestimonials,
     isTestimonialModalOpen,
     currentTestimonial,

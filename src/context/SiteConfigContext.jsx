@@ -1,18 +1,31 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { getSiteConfig, saveSiteConfig, DEFAULT_SITE_CONFIG, getWhatsAppUrl, getCleanWhatsAppNumber } from '../services/siteConfigService';
+import {
+  getSiteConfigState,
+  saveSiteConfig,
+  EMPTY_SITE_CONFIG,
+  getWhatsAppUrl,
+  getCleanWhatsAppNumber,
+} from '../services/siteConfigService';
 
 const SiteConfigContext = createContext(null);
 
 export function SiteConfigProvider({ children }) {
-  const [config, setConfig] = useState(DEFAULT_SITE_CONFIG);
+  const [config, setConfig] = useState(EMPTY_SITE_CONFIG);
+  const [configStatus, setConfigStatus] = useState('loading'); // 'loading' | 'exists' | 'missing' | 'error'
+  const [configError, setConfigError] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const refreshConfig = useCallback(async () => {
+    setLoading(true);
     try {
-      const data = await getSiteConfig();
-      setConfig(data);
+      const state = await getSiteConfigState();
+      setConfig(state.config);
+      setConfigStatus(state.status);
+      setConfigError(state.error);
     } catch (err) {
-      console.warn("Error al cargar configuración de sitio:", err);
+      setConfig({ ...EMPTY_SITE_CONFIG });
+      setConfigStatus('error');
+      setConfigError(err?.message || 'Error al cargar la configuración.');
     } finally {
       setLoading(false);
     }
@@ -25,17 +38,23 @@ export function SiteConfigProvider({ children }) {
   const updateConfig = useCallback(async (newConfigData) => {
     const updated = await saveSiteConfig(newConfigData);
     setConfig((prev) => ({ ...prev, ...updated }));
+    setConfigStatus('exists');
+    setConfigError(null);
     return updated;
   }, []);
 
-  const getWhatsAppLink = useCallback((text = '') => {
-    return getWhatsAppUrl(config.whatsapp, text);
-  }, [config.whatsapp]);
+  const getWhatsAppLink = useCallback(
+    (text = '') => getWhatsAppUrl(config.whatsapp, text),
+    [config.whatsapp]
+  );
 
   return (
     <SiteConfigContext.Provider
       value={{
         config,
+        configStatus,
+        configExists: configStatus === 'exists',
+        configError,
         loading,
         updateConfig,
         refreshConfig,

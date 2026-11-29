@@ -6,6 +6,8 @@ export function PostModal({
   onSubmit,
   postTitle,
   setPostTitle,
+  postSlug = '',
+  setPostSlug,
   postCategory,
   setPostCategory,
   postAuthor,
@@ -63,6 +65,26 @@ export function PostModal({
                   className="w-full px-4 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 text-sm focus:outline-none focus:ring-2 focus:ring-cecati"
                 />
               </div>
+
+              {setPostSlug && (
+                <div className="sm:col-span-2 space-y-1">
+                  <label className="font-bold text-gray-900 dark:text-white text-xs">
+                    Slug de URL {currentPost ? '(se conserva al editar el título)' : '(opcional, se genera automáticamente)'}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="ej-inicio-inscripciones-2026"
+                    value={postSlug}
+                    onChange={(e) => setPostSlug(e.target.value)}
+                    className="w-full px-4 py-2 rounded-xl bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-cecati"
+                  />
+                  {currentPost && (
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                      Cambiar manualmente el slug modificará la URL pública y puede invalidar enlaces previos compartidos.
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="space-y-1">
                 <label className="font-bold text-gray-900 dark:text-white text-xs">Categoría</label>

@@ -10,14 +10,16 @@ export default function Footer() {
     <footer className="bg-gray-900 text-gray-300 pt-16 pb-8 border-t border-gray-800 transition-colors duration-300">
       <div className="max-w-6xl mx-auto px-4">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 pb-12 border-b border-gray-800">
-          
+
           {/* Brand Col */}
           <div className="lg:col-span-4 space-y-4">
             <Link to="/" className="inline-block">
-              <img 
-                src="/assets/img/logo.svg" 
-                alt="Logo CECATI 122" 
-                className="h-12 w-auto invert brightness-200" 
+              <img
+                src="/assets/img/logo.svg"
+                alt="Logo CECATI 122"
+                loading="lazy"
+                decoding="async"
+                className="h-12 w-auto invert brightness-200"
               />
             </Link>
             <p className="text-xs sm:text-sm text-gray-400 leading-relaxed font-light">
@@ -73,80 +75,119 @@ export default function Footer() {
           {/* Contact Col */}
           <div className="lg:col-span-3 space-y-4">
             <h3 className="text-white font-bold text-base tracking-wide">Atención y Contacto</h3>
-            <ul className="space-y-3 text-xs sm:text-sm text-gray-400">
-              <li className="flex items-start gap-2.5">
-                <i className="ri-map-pin-2-fill text-red-500 text-base shrink-0 mt-0.5"></i>
-                <span>{config.address || 'Av. Venustiano Carranza 22, Tequisquiapan, Qro.'}</span>
-              </li>
-              <li className="flex items-center gap-2.5">
-                <i className="ri-phone-fill text-blue-400 text-base shrink-0"></i>
-                <span>{config.phone || '+52 442 661 7408'}</span>
-              </li>
-              <li className="flex items-center gap-2.5">
-                <i className="ri-whatsapp-fill text-emerald-400 text-base shrink-0"></i>
-                <a
-                  href={getWhatsAppLink('Hola, quisiera información sobre los cursos')}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:underline hover:text-emerald-400 transition-colors"
-                >
-                  WhatsApp: {config.whatsapp || '4426617408'}
-                </a>
-              </li>
-              <li className="flex items-center gap-2.5">
-                <i className="ri-time-line text-amber-400 text-base shrink-0"></i>
-                <span>{config.schedule || 'Lun - Vie: 7:00 am - 9:00 pm'}</span>
-              </li>
-              <li className="flex items-center gap-2.5">
-                <i className="ri-mail-fill text-emerald-400 text-base shrink-0"></i>
-                <span className="break-all">{config.email || 'cecati122.dir@dgcft.sems.gob.mx'}</span>
-              </li>
-            </ul>
+            {(() => {
+              const waUrl = getWhatsAppLink('Hola, quisiera información sobre los cursos');
+              const hasAnyContact = Boolean(
+                config.address?.trim() ||
+                config.phone?.trim() ||
+                waUrl ||
+                config.schedule?.trim() ||
+                config.email?.trim()
+              );
+              if (!hasAnyContact) {
+                return (
+                  <p className="text-xs text-gray-400">
+                    Información de contacto pendiente de configuración.
+                  </p>
+                );
+              }
+              return (
+                <ul className="space-y-3 text-xs sm:text-sm text-gray-400">
+                  {config.address?.trim() && (
+                    <li className="flex items-start gap-2.5">
+                      <i className="ri-map-pin-2-fill text-red-500 text-base shrink-0 mt-0.5"></i>
+                      <span>{config.address}</span>
+                    </li>
+                  )}
+                  {config.phone?.trim() && (
+                    <li className="flex items-center gap-2.5">
+                      <i className="ri-phone-fill text-blue-400 text-base shrink-0"></i>
+                      <span>{config.phone}</span>
+                    </li>
+                  )}
+                  {waUrl && config.whatsapp?.trim() && (
+                    <li className="flex items-center gap-2.5">
+                      <i className="ri-whatsapp-fill text-emerald-400 text-base shrink-0"></i>
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:underline hover:text-emerald-400 transition-colors"
+                      >
+                        WhatsApp: {config.whatsapp}
+                      </a>
+                    </li>
+                  )}
+                  {config.schedule?.trim() && (
+                    <li className="flex items-center gap-2.5">
+                      <i className="ri-time-line text-amber-400 text-base shrink-0"></i>
+                      <span>{config.schedule}</span>
+                    </li>
+                  )}
+                  {config.email?.trim() && (
+                    <li className="flex items-center gap-2.5">
+                      <i className="ri-mail-fill text-emerald-400 text-base shrink-0"></i>
+                      <span className="break-all">{config.email}</span>
+                    </li>
+                  )}
+                </ul>
+              );
+            })()}
           </div>
 
           {/* Social Links Col */}
-          <div className="lg:col-span-2 space-y-4">
-            <h3 className="text-white font-bold text-base tracking-wide">Redes Sociales</h3>
-            <p className="text-xs text-gray-400">Síguenos en nuestras comunidades oficiales:</p>
-            <div className="flex flex-wrap gap-2.5">
-              <a 
-                href={config.facebook || 'https://www.facebook.com/cecati122'} 
-                target="_blank" 
-                rel="noopener noreferrer" 
-                aria-label="Facebook"
-                className="w-10 h-10 rounded-full bg-gray-800 border border-gray-700 text-gray-300 hover:bg-[#1877f2] hover:text-white hover:-translate-y-1 transition-all flex items-center justify-center text-lg"
-              >
-                <i className="ri-facebook-fill"></i>
-              </a>
-              <a 
-                href={config.instagram || 'https://www.instagram.com/cecati122tx/'} 
-                target="_blank" 
-                rel="noopener noreferrer" 
-                aria-label="Instagram"
-                className="w-10 h-10 rounded-full bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gradient-to-tr hover:from-amber-500 hover:via-rose-500 hover:to-purple-600 hover:text-white hover:-translate-y-1 transition-all flex items-center justify-center text-lg"
-              >
-                <i className="ri-instagram-fill"></i>
-              </a>
-              <a 
-                href={config.tiktok || 'https://www.tiktok.com/search?q=cecati%20122'} 
-                target="_blank" 
-                rel="noopener noreferrer" 
-                aria-label="TikTok"
-                className="w-10 h-10 rounded-full bg-gray-800 border border-gray-700 text-gray-300 hover:bg-black hover:text-white hover:-translate-y-1 transition-all flex items-center justify-center text-lg"
-              >
-                <i className="ri-tiktok-fill"></i>
-              </a>
-              <a 
-                href={config.youtube || 'https://www.youtube.com/@cecati122onlinetx4'} 
-                target="_blank" 
-                rel="noopener noreferrer" 
-                aria-label="YouTube"
-                className="w-10 h-10 rounded-full bg-gray-800 border border-gray-700 text-gray-300 hover:bg-red-600 hover:text-white hover:-translate-y-1 transition-all flex items-center justify-center text-lg"
-              >
-                <i className="ri-youtube-fill"></i>
-              </a>
+          {(config.facebook?.trim() || config.instagram?.trim() || config.tiktok?.trim() || config.youtube?.trim()) && (
+            <div className="lg:col-span-2 space-y-4">
+              <h3 className="text-white font-bold text-base tracking-wide">Redes Sociales</h3>
+              <p className="text-xs text-gray-400">Síguenos en nuestras comunidades oficiales:</p>
+              <div className="flex flex-wrap gap-2.5">
+                {config.facebook?.trim() && (
+                  <a
+                    href={config.facebook}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Facebook"
+                    className="w-10 h-10 rounded-full bg-gray-800 border border-gray-700 text-gray-300 hover:bg-[#1877f2] hover:text-white hover:-translate-y-1 transition-all flex items-center justify-center text-lg"
+                  >
+                    <i className="ri-facebook-fill"></i>
+                  </a>
+                )}
+                {config.instagram?.trim() && (
+                  <a
+                    href={config.instagram}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Instagram"
+                    className="w-10 h-10 rounded-full bg-gray-800 border border-gray-700 text-gray-300 hover:bg-gradient-to-tr hover:from-amber-500 hover:via-rose-500 hover:to-purple-600 hover:text-white hover:-translate-y-1 transition-all flex items-center justify-center text-lg"
+                  >
+                    <i className="ri-instagram-fill"></i>
+                  </a>
+                )}
+                {config.tiktok?.trim() && (
+                  <a
+                    href={config.tiktok}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="TikTok"
+                    className="w-10 h-10 rounded-full bg-gray-800 border border-gray-700 text-gray-300 hover:bg-black hover:text-white hover:-translate-y-1 transition-all flex items-center justify-center text-lg"
+                  >
+                    <i className="ri-tiktok-fill"></i>
+                  </a>
+                )}
+                {config.youtube?.trim() && (
+                  <a
+                    href={config.youtube}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="YouTube"
+                    className="w-10 h-10 rounded-full bg-gray-800 border border-gray-700 text-gray-300 hover:bg-red-600 hover:text-white hover:-translate-y-1 transition-all flex items-center justify-center text-lg"
+                  >
+                    <i className="ri-youtube-fill"></i>
+                  </a>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
         </div>
 
@@ -154,9 +195,6 @@ export default function Footer() {
         {/* Bottom Copyright Ribbon */}
         <div className="pt-8 text-center text-xs text-gray-500 space-y-2">
           <p>© {new Date().getFullYear()} CECATI 122 • Dirección General de Centros de Formación para el Trabajo (DGCFT - SEP).</p>
-          <p className="font-medium text-gray-400">
-            Desarrollado por <span className="text-gray-300">Gerardo Cruz Gudiño</span> & <span className="text-gray-300">Carlos Enrique Villarreal Barrón</span>.
-          </p>
         </div>
       </div>
     </footer>

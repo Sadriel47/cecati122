@@ -36,8 +36,15 @@ secrets.json
 credentials.json
 
 # Scripts y utilidades locales
-scripts/
-scripts
+scripts/*
+!scripts/bootstrap-owner.mjs
+!scripts/seed-catalog-emulator.mjs
+!scripts/bootstrap/
+!scripts/bootstrap/**
+!scripts/data-snapshot/
+!scripts/data-snapshot/**
+!scripts/local-dev/
+!scripts/local-dev/**
 
 
 # Archivos de Editores e IDE
