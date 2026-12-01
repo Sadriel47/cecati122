@@ -3,7 +3,7 @@ import {
   getDocs, 
   getDoc, 
   doc, 
-  addDoc, 
+  setDoc,
   updateDoc, 
   deleteDoc, 
   query, 
@@ -15,7 +15,7 @@ import {
 import { db } from '../firebase/config.js';
 import { getFirebaseStorageContext } from '../firebase/storage.js';
 import { compressImage } from '../utils/imageCompressor.js';
-import { isFirebaseStorageUrlOrPath } from '../utils/storageUtils.js';
+import { isFirebaseStorageUrlOrPath, resolveNextVersionedImageTarget } from '../utils/storageUtils.js';
 import { validateCourseImageFile } from '../utils/imageUtils.js';
 
 const POSTS_COLLECTION = 'posts';
@@ -122,7 +122,7 @@ export async function seedDefaultPostsToFirestore() {
 /**
  * Sube una imagen de portada para noticia a Firebase Storage tras validar tipo y tamaño.
  */
-export async function uploadPostImage(file, deps = {}) {
+export async function uploadPostImage(file, deps = {}, uploadOptions = {}) {
   if (!file) return { url: '', path: '' };
 
   const fileCheck = validateCourseImageFile(file);
@@ -139,13 +139,29 @@ export async function uploadPostImage(file, deps = {}) {
     refFn = storageCtx?.ref,
     uploadBytesFn = storageCtx?.uploadBytes,
     getDownloadURLFn = storageCtx?.getDownloadURL,
+    generateVersionId,
   } = deps;
 
   // Optimizar imagen antes de subir
   const optimizedFile = await compressFn(file);
   const timestamp = Date.now();
   const cleanFileName = (optimizedFile.name || file.name || 'post.jpg').replace(/[^a-zA-Z0-9.-]/g, '_');
-  const storagePath = `posts/${timestamp}_${cleanFileName}`;
+
+  let storagePath = uploadOptions?.targetPath || deps?.targetPath || '';
+  if (!storagePath) {
+    if (uploadOptions?.docId) {
+      storagePath = resolveNextVersionedImageTarget({
+        currentImage: uploadOptions.currentImage ?? null,
+        folder: 'posts',
+        docId: uploadOptions.docId,
+        versionId: uploadOptions.versionId,
+        generateVersionId,
+      }).path;
+    } else {
+      storagePath = `posts/${timestamp}_${cleanFileName}`;
+    }
+  }
+
   const storageRef = refFn(storageInstance, storagePath);
 
   const snapshot = await uploadBytesFn(storageRef, optimizedFile);
@@ -421,21 +437,39 @@ export async function getPostByIdOrSlug(idOrSlug, { includeDrafts = false } = {}
   return promise;
 }
 
+const DEFINITE_FIRESTORE_REJECTION_CODES = new Set([
+  'permission-denied',
+  'invalid-argument',
+  'failed-precondition',
+  'not-found',
+  'already-exists',
+  'out-of-range',
+  'unimplemented',
+  'unauthenticated',
+]);
+
+function isDefiniteFirestoreWriteRejection(error) {
+  const rawCode = typeof error?.code === 'string' ? error.code.trim().toLowerCase() : '';
+  const normalizedCode = rawCode.startsWith('firestore/') ? rawCode.slice(10) : rawCode;
+  return DEFINITE_FIRESTORE_REJECTION_CODES.has(normalizedCode);
+}
+
 /**
  * Guarda (crea o actualiza) una noticia en Firestore preservando slug existente
- * y limpiando la imagen anterior en Storage solo tras confirmar Firestore.
+ * y usando rutas versionadas A/B sin sobrescribir ni borrar imágenes previas.
  */
 export async function savePost(postData, imageFile = null, deps = {}) {
   const {
     firestoreDb = db,
     docFn = doc,
     getDocFn = getDoc,
+    setDocFn = setDoc,
     updateDocFn = updateDoc,
-    addDocFn = addDoc,
     collectionFn = collection,
     serverTimestampFn = serverTimestamp,
-    uploadImageFn = (file) => uploadPostImage(file, deps),
+    uploadImageFn = (file, uploadOpts) => uploadPostImage(file, deps, uploadOpts),
     deleteImageFn = (url) => deletePostImage(url, deps),
+    generateVersionId,
   } = deps;
 
   const title = String(postData.title || '').trim();
@@ -443,20 +477,35 @@ export async function savePost(postData, imageFile = null, deps = {}) {
     throw new Error('El título de la noticia es obligatorio.');
   }
 
+  const isEditing = Boolean(postData.id);
+  const newDocRef = isEditing ? null : docFn(collectionFn(firestoreDb, POSTS_COLLECTION));
+  const targetDocId = isEditing ? postData.id : newDocRef.id;
+
   let existingData = null;
-  if (postData.id) {
-    const existingSnap = await getDocFn(docFn(firestoreDb, POSTS_COLLECTION, postData.id));
-    if (existingSnap.exists()) {
-      existingData = existingSnap.data();
+  if (isEditing) {
+    try {
+      const existingSnap = await getDocFn(docFn(firestoreDb, POSTS_COLLECTION, postData.id));
+      if (existingSnap.exists()) {
+        existingData = existingSnap.data();
+      }
+    } catch (readError) {
+      throw new Error(
+        `No se pudo verificar la noticia actual antes de actualizar: ${readError?.message || 'error de lectura'}`,
+        { cause: readError }
+      );
     }
   }
 
-  const previousImageUrl = postData.previousImage ?? existingData?.featuredImage ?? '';
+  const hasExplicitPreviousImage =
+    typeof postData.previousImage === 'string' && postData.previousImage.trim().length > 0;
+  const previousImageUrl = hasExplicitPreviousImage
+    ? postData.previousImage.trim()
+    : (existingData?.featuredImage || existingData?.imageUrl || existingData?.storagePath || '');
 
   // Resolver slug: conservar existente al editar título; validar unicidad si es nuevo o editado explícitamente
   let resolvedSlug;
   const requestedSlug = typeof postData.slug === 'string' ? postData.slug.trim() : '';
-  if (postData.id && existingData?.slug) {
+  if (isEditing && existingData?.slug) {
     if (!requestedSlug || requestedSlug === existingData.slug) {
       resolvedSlug = existingData.slug;
     } else {
@@ -471,7 +520,18 @@ export async function savePost(postData, imageFile = null, deps = {}) {
   let uploadedResult = null;
   let imageUrl = typeof postData.featuredImage === 'string' ? postData.featuredImage.trim() : '';
   if (imageFile) {
-    uploadedResult = await uploadImageFn(imageFile);
+    const target = resolveNextVersionedImageTarget({
+      currentImage: isEditing ? previousImageUrl : null,
+      folder: 'posts',
+      docId: targetDocId,
+      generateVersionId,
+    });
+    uploadedResult = await uploadImageFn(imageFile, {
+      targetPath: target.path,
+      docId: targetDocId,
+      slot: target.slot,
+      versionId: target.versionId,
+    });
     imageUrl = uploadedResult.url;
   }
 
@@ -492,36 +552,33 @@ export async function savePost(postData, imageFile = null, deps = {}) {
 
   let savedResult;
   try {
-    if (postData.id) {
+    if (isEditing) {
       const docRef = docFn(firestoreDb, POSTS_COLLECTION, postData.id);
       await updateDocFn(docRef, payload);
       savedResult = { id: postData.id, ...payload };
     } else {
       payload.createdAt = serverTimestampFn();
-      const docRef = await addDocFn(collectionFn(firestoreDb, POSTS_COLLECTION), payload);
-      savedResult = { id: docRef.id, ...payload };
+      await setDocFn(newDocRef, payload);
+      savedResult = { id: newDocRef.id, ...payload };
     }
     clearPostsCache();
   } catch (error) {
+    // Solo intentar limpiar la nueva imagen ante un rechazo inequívoco de Firestore antes de persistir.
+    // Ante errores ambiguos, conservar la nueva carga para no romper una escritura confirmada en servidor.
     if (uploadedResult?.path) {
-      await deleteImageFn(uploadedResult.path).catch(() => {});
+      if (isDefiniteFirestoreWriteRejection(error)) {
+        await deleteImageFn(uploadedResult.path).catch(() => {});
+      } else {
+        console.warn(
+          `[postsService] Error ambiguo al guardar en Firestore; se conserva la nueva imagen potencialmente huérfana: ${uploadedResult.path}`
+        );
+      }
     }
     console.error("Error al guardar noticia en Firestore:", error);
     throw error;
   }
 
-  if (
-    postData.id &&
-    previousImageUrl &&
-    previousImageUrl !== imageUrl &&
-    isFirebaseStorageUrlOrPath(previousImageUrl, 'posts')
-  ) {
-    const cleanup = await deleteImageFn(previousImageUrl);
-    if (cleanup?.warning) {
-      savedResult.storageCleanupWarning = cleanup.warning;
-    }
-  }
-
+  // En esta fase (7.2.3.5.2) no se elimina la imagen anterior tras una actualización exitosa.
   return savedResult;
 }
 

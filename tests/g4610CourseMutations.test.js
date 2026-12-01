@@ -96,14 +96,15 @@ test('G.4.6.10: saveCourse/deleteCourse mantienen invalidación de caché y fall
   await getCourses('todos', true, readDeps);
   assert.equal(getCalls, 1);
 
-  // Escritura exitosa sí invalida coursesCache
+  // Escritura exitosa sí invalida coursesCache (creación pre-generando docRef + setDoc)
   const saved = await saveCourse(
     { title: 'Curso Creado', category: 'tecnologia', price: '800', image: 'https://example.com/b.jpg' },
     null,
     {
       firestoreDb: {},
       collectionFn: () => ({}),
-      addDocFn: async () => ({ id: 'new-doc-id' }),
+      docFn: () => ({ id: 'new-doc-id' }),
+      setDocFn: async () => {},
       serverTimestampFn: () => 'ts',
     }
   );
