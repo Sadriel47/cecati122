@@ -1,23 +1,24 @@
 /**
  * Determina si una cadena corresponde a una referencia válida de Firebase Storage
- * (URL de producción, URL de Storage Emulator local, gs:// o ruta relativa de carpeta).
+ * (URL de producción, URL de Storage Emulator local, gs:// o ruta relativa de carpeta)
+ * y, cuando se indica `folderPrefix`, verifica que el objeto pertenezca realmente a esa carpeta.
  * @param {string | null | undefined} value
  * @param {string} [folderPrefix]
  * @returns {boolean}
  */
 export function isFirebaseStorageUrlOrPath(value, folderPrefix = '') {
-  if (!value || typeof value !== 'string') return false;
-  const trimmed = value.trim();
-  if (!trimmed) return false;
+  const objectPath = extractStorageObjectPath(value);
+  if (!objectPath) return false;
 
-  const isLocalStorageEmulatorUrl = /^https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/v0\/b\//.test(trimmed);
+  const segments = objectPath.split('/');
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..' || seg.includes('\\'))) {
+    return false;
+  }
 
-  return (
-    trimmed.includes('firebasestorage.googleapis.com') ||
-    isLocalStorageEmulatorUrl ||
-    trimmed.startsWith('gs://') ||
-    (folderPrefix ? trimmed.startsWith(`${folderPrefix}/`) : false)
-  );
+  if (folderPrefix) {
+    return segments.length === 2 && segments[0] === folderPrefix;
+  }
+  return true;
 }
 
 export const STORAGE_IMAGE_SLOTS = Object.freeze(['a', 'b']);

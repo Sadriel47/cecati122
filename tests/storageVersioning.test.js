@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   STORAGE_IMAGE_SLOTS,
+  isFirebaseStorageUrlOrPath,
   generateImageVersionId,
   extractStorageObjectPath,
   parseVersionedStoragePath,
@@ -199,4 +200,45 @@ test('10. Los identificadores y segmentos de ruta no permiten separadores ni rut
     assert.throws(() => selectNextImageSlot(null, { folder: bad, docId: 'ok' }), /folder/i);
     assert.throws(() => selectNextImageSlot(null, { folder: 'courses', docId: bad }), /docId/i);
   }
+});
+
+test('11. isFirebaseStorageUrlOrPath valida la carpeta real en URLs HTTP, emulador, gs:// y rutas relativas', () => {
+  const prodCourses = 'https://firebasestorage.googleapis.com/v0/b/cecati122.firebasestorage.app/o/courses%2Fc1_cover_a_v1?alt=media';
+  const prodPosts = 'https://firebasestorage.googleapis.com/v0/b/cecati122.firebasestorage.app/o/posts%2Fp1_cover_a_v1?alt=media';
+  const emuCourses = 'http://127.0.0.1:9199/v0/b/cecati122.firebasestorage.app/o/courses%2Fc1_cover_b_v2?alt=media';
+  const emuTestimonials = 'http://localhost:9199/v0/b/cecati122.firebasestorage.app/o/testimonials%2Ft1_cover_a_v1?alt=media';
+
+  assert.equal(isFirebaseStorageUrlOrPath(prodCourses, 'courses'), true);
+  assert.equal(isFirebaseStorageUrlOrPath(emuCourses, 'courses'), true);
+  assert.equal(isFirebaseStorageUrlOrPath('gs://bucket/courses/c1.jpg', 'courses'), true);
+  assert.equal(isFirebaseStorageUrlOrPath('courses/c1.jpg', 'courses'), true);
+
+  // Sin folderPrefix
+  assert.equal(isFirebaseStorageUrlOrPath(prodCourses), true);
+  assert.equal(isFirebaseStorageUrlOrPath('https://evil.example.com/a'), false);
+
+  // Rechaza segmentos manipulados (.., ., vacíos o subrutas anidadas)
+  assert.equal(isFirebaseStorageUrlOrPath('courses/../posts/a.jpg', 'courses'), false);
+  assert.equal(isFirebaseStorageUrlOrPath('courses/../../other/a.jpg', 'courses'), false);
+  assert.equal(isFirebaseStorageUrlOrPath('courses/./a.jpg', 'courses'), false);
+  assert.equal(isFirebaseStorageUrlOrPath('courses//a.jpg', 'courses'), false);
+  assert.equal(isFirebaseStorageUrlOrPath('courses/sub/a.jpg', 'courses'), false);
+  assert.equal(
+    isFirebaseStorageUrlOrPath(
+      'https://firebasestorage.googleapis.com/v0/b/cecati122.firebasestorage.app/o/courses%2F..%2Fposts%2Fa.jpg?alt=media',
+      'courses'
+    ),
+    false
+  );
+
+  // Rechaza URLs válidas de Storage pero pertenecientes a otra carpeta
+  assert.equal(isFirebaseStorageUrlOrPath(prodPosts, 'courses'), false);
+  assert.equal(isFirebaseStorageUrlOrPath(emuTestimonials, 'courses'), false);
+  assert.equal(isFirebaseStorageUrlOrPath('gs://bucket/posts/p1.jpg', 'courses'), false);
+  assert.equal(isFirebaseStorageUrlOrPath('posts/p1.jpg', 'courses'), false);
+
+  // Rechaza URLs externas, assets estáticos y esquemas incompatibles
+  assert.equal(isFirebaseStorageUrlOrPath('https://evil.example.com/firebasestorage.googleapis.com/courses/a.jpg', 'courses'), false);
+  assert.equal(isFirebaseStorageUrlOrPath('/assets/img/testimonial-profile-1.png', 'testimonials'), false);
+  assert.equal(isFirebaseStorageUrlOrPath('data:image/png;base64,AAAA', 'courses'), false);
 });
