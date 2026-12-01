@@ -5,33 +5,44 @@ service firebase.storage {
 
     function isAdmin() {
       return request.auth != null
+        && 'admin' in request.auth.token
+        && 'adminLevel' in request.auth.token
         && request.auth.token.admin == true
         && request.auth.token.adminLevel in ['owner', 'backup'];
     }
 
+    function isOwner() {
+      return isAdmin()
+        && request.auth.token.adminLevel == 'owner';
+    }
+
     function isValidImage() {
       return request.resource != null
+        && request.resource.size > 0
         && request.resource.size <= 5 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
     }
 
-    // Imágenes de cursos en /courses/{imageId}
+    // Imágenes de cursos en /courses/{imageId}: lectura individual pública; listado y escritura admin; borrado exclusivo owner
     match /courses/{imageId} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isAdmin();
       allow create, update: if isAdmin() && isValidImage();
-      allow delete: if isAdmin();
+      allow delete: if isOwner();
     }
 
-    // Imágenes de noticias / blog en /posts/{imageId}
+    // Imágenes de noticias / blog en /posts/{imageId}: lectura individual pública; listado, escritura y borrado admin
     match /posts/{imageId} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isAdmin();
       allow create, update: if isAdmin() && isValidImage();
       allow delete: if isAdmin();
     }
 
-    // Fotos / avatares de testimonios en /testimonials/{imageId}
+    // Fotos / avatares de testimonios en /testimonials/{imageId}: lectura individual pública; listado, escritura y borrado admin
     match /testimonials/{imageId} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isAdmin();
       allow create, update: if isAdmin() && isValidImage();
       allow delete: if isAdmin();
     }

@@ -15,6 +15,7 @@ import {
   ref,
   uploadBytes,
   getBytes,
+  listAll,
   deleteObject,
 } from 'firebase/storage';
 import {
@@ -108,20 +109,34 @@ test('1. Storage Rules: lectura pública, escritura/actualización/eliminación 
       // Actualización válida
       await uploadBytes(fileRef, tinyPng, { contentType: 'image/png' });
 
-      // Lectura pública (anónimo)
+      // Listado permitido para owner y backup
+      const listRes = await listAll(ref(clientStorage, folder));
+      assert.ok(listRes.items.length >= 1);
+
+      // Lectura individual pública (anónimo), pero listado anónimo denegado
       await signOut(clientAuth);
       const bytes = await getBytes(fileRef);
       assert.ok(bytes.byteLength > 0);
+      await assertStorageDenied(listAll(ref(clientStorage, folder)));
 
-      // Re-autenticar admin para eliminar (sin request.resource)
+      // Re-autenticar admin: backup puede eliminar posts y testimonials, pero NO courses (exclusivo owner)
       const reCred = await signInWithEmailAndPassword(clientAuth, adminEmail, PASS);
       await reCred.user.getIdToken(true);
-      await deleteObject(fileRef);
+      if (folder === 'courses' && adminEmail.startsWith('backup@')) {
+        await assertStorageDenied(deleteObject(fileRef));
+      } else {
+        await deleteObject(fileRef);
+      }
     }
 
     // MIME no permitido rechazado
     await assertStorageDenied(
       uploadBytes(ref(clientStorage, 'courses/bad.txt'), new Uint8Array([1, 2, 3]), { contentType: 'text/plain' })
+    );
+
+    // Archivo de 0 bytes rechazado
+    await assertStorageDenied(
+      uploadBytes(ref(clientStorage, 'courses/empty.jpg'), new Uint8Array(0), { contentType: 'image/jpeg' })
     );
 
     // Archivo > 5 MB rechazado
@@ -130,12 +145,18 @@ test('1. Storage Rules: lectura pública, escritura/actualización/eliminación 
       uploadBytes(ref(clientStorage, 'courses/huge.webp'), over5Mb, { contentType: 'image/webp' })
     );
 
-    // Ruta fuera de carpetas permitidas rechazada (upload y delete)
+    // Ruta fuera de carpetas permitidas y subruta anidada rechazadas (upload y delete)
     await assertStorageDenied(
       uploadBytes(ref(clientStorage, 'other/test.jpg'), tinyJpeg, { contentType: 'image/jpeg' })
     );
     await assertStorageDenied(
       deleteObject(ref(clientStorage, 'other/forbidden.jpg'))
+    );
+    await assertStorageDenied(
+      uploadBytes(ref(clientStorage, 'courses/nested/sub.jpg'), tinyJpeg, { contentType: 'image/jpeg' })
+    );
+    await assertStorageDenied(
+      deleteObject(ref(clientStorage, 'courses/nested/sub.jpg'))
     );
   }
 
@@ -162,6 +183,7 @@ test('1. Storage Rules: lectura pública, escritura/actualización/eliminación 
     await signOut(clientAuth);
     const uCred = await signInWithEmailAndPassword(clientAuth, unprivEmail, PASS);
     await uCred.user.getIdToken(true);
+    await assertStorageDenied(listAll(ref(clientStorage, 'courses')));
     await assertStorageDenied(
       uploadBytes(ref(clientStorage, 'posts/unpriv.jpg'), tinyJpeg, { contentType: 'image/jpeg' })
     );
@@ -190,6 +212,7 @@ test('1. Storage Rules: lectura pública, escritura/actualización/eliminación 
     await adminAuth.setCustomUserClaims(u.uid, item.claims);
     const cred = await signInWithEmailAndPassword(clientAuth, item.email, PASS);
     await cred.user.getIdToken(true);
+    await assertStorageDenied(listAll(ref(clientStorage, 'courses')));
     await assertStorageDenied(
       uploadBytes(ref(clientStorage, `courses/invalid-${i}.jpg`), tinyJpeg, { contentType: 'image/jpeg' })
     );
@@ -197,11 +220,29 @@ test('1. Storage Rules: lectura pública, escritura/actualización/eliminación 
     await assertStorageDenied(deleteObject(ref(clientStorage, 'other/forbidden.jpg')));
   }
 
-  // Owner conserva la capacidad de eliminar archivos en rutas autorizadas
+  // Owner conserva la capacidad de eliminar archivos en rutas autorizadas (incluyendo el residual de backup)
   await signOut(clientAuth);
   const finalOwnerCred = await signInWithEmailAndPassword(clientAuth, 'owner@cecati122.local', PASS);
   await finalOwnerCred.user.getIdToken(true);
+  await deleteObject(ref(clientStorage, 'courses/test-img-1.jpg'));
   await deleteObject(protectedCourseRef);
   await deleteObject(protectedPostRef);
   await deleteObject(protectedTestimonialRef);
+
+  // Rutas versionadas A/B sin extensión permitidas en las tres carpetas y legibles públicamente
+  const versionedPaths = [
+    'courses/doc-c1_cover_a_550e8400-e29b-41d4-a716-446655440000',
+    'posts/doc-p1_cover_b_550e8400-e29b-41d4-a716-446655440001',
+    'testimonials/doc-t1_cover_a_550e8400-e29b-41d4-a716-446655440002',
+  ];
+  for (const vPath of versionedPaths) {
+    const vRef = ref(clientStorage, vPath);
+    await uploadBytes(vRef, tinyJpeg, { contentType: 'image/jpeg' });
+    await signOut(clientAuth);
+    const bytes = await getBytes(vRef);
+    assert.ok(bytes.byteLength > 0);
+    const ownerAgain = await signInWithEmailAndPassword(clientAuth, 'owner@cecati122.local', PASS);
+    await ownerAgain.user.getIdToken(true);
+    await deleteObject(vRef);
+  }
 });
