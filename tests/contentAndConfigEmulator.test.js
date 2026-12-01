@@ -133,13 +133,17 @@ test('G.4.4.1 — Integración aislada de Noticias, Testimonios y Configuración
       commonDeps
     );
     assert.equal(editedPost.slug, 'aviso-trimestral');
-    await assert.rejects(() => getMetadata(ref(storage, postPath1)), /object-not-found/);
+    const postPath2 = decodeURIComponent(editedPost.featuredImage.split('/o/')[1].split('?')[0]);
+    assert.notEqual(postPath1, postPath2);
+    assert.match(postPath1, new RegExp(`^posts/${createdPost.id}_cover_a_`));
+    assert.match(postPath2, new RegExp(`^posts/${createdPost.id}_cover_b_`));
+    // Fase 7.2.3.5.2: la imagen anterior se conserva tras actualización exitosa
+    await getMetadata(ref(storage, postPath1));
 
     const nextStatus = await togglePostStatus(createdPost.id, 'published', commonDeps);
     assert.equal(nextStatus, 'draft');
 
     await deletePost(createdPost.id, editedPost.featuredImage, commonDeps);
-    const postPath2 = decodeURIComponent(editedPost.featuredImage.split('/o/')[1].split('?')[0]);
     await assert.rejects(() => getMetadata(ref(storage, postPath2)), /object-not-found/);
 
     // 2. Testimonios: crear, reemplazar avatar sin huérfano y eliminar
@@ -163,9 +167,13 @@ test('G.4.4.1 — Integración aislada de Noticias, Testimonios y Configuración
       av2,
       commonDeps
     );
-    await assert.rejects(() => getMetadata(ref(storage, avPath1)), /object-not-found/);
-    await deleteTestimonial(createdT.id, editedT.avatar, commonDeps);
     const avPath2 = decodeURIComponent(editedT.avatar.split('/o/')[1].split('?')[0]);
+    assert.notEqual(avPath1, avPath2);
+    assert.match(avPath1, new RegExp(`^testimonials/${createdT.id}_cover_a_`));
+    assert.match(avPath2, new RegExp(`^testimonials/${createdT.id}_cover_b_`));
+    // Fase 7.2.3.5.3: el avatar anterior se conserva tras actualización exitosa
+    await getMetadata(ref(storage, avPath1));
+    await deleteTestimonial(createdT.id, editedT.avatar, commonDeps);
     await assert.rejects(() => getMetadata(ref(storage, avPath2)), /object-not-found/);
 
     // 3. Configuración: documento inicialmente ausente -> crear con 13 campos y CLABE válida

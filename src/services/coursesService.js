@@ -3,7 +3,6 @@ import {
   getDocs,
   getDoc,
   doc,
-  addDoc,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -18,7 +17,7 @@ import {
 import { db } from '../firebase/config.js';
 import { getFirebaseStorageContext } from '../firebase/storage.js';
 import { compressImage } from '../utils/imageCompressor.js';
-import { isFirebaseStorageUrlOrPath } from '../utils/storageUtils.js';
+import { isFirebaseStorageUrlOrPath, resolveNextVersionedImageTarget } from '../utils/storageUtils.js';
 import { isValidImageSrc, validateCourseImageFile } from '../utils/imageUtils.js';
 import { validateCourseSchema, TOGGLEABLE_COURSE_STATUSES } from '../utils/securityUtils.js';
 
@@ -85,9 +84,11 @@ export async function seedDefaultCoursesToFirestore() {
 /**
  * Uploads a course image file to Firebase Storage.
  * @param {File} file - Image file to upload
+ * @param {Object} [deps]
+ * @param {{ targetPath?: string, docId?: string, currentImage?: string | null, versionId?: string }} [uploadOptions]
  * @returns {Promise<{ url: string, path: string }>}
  */
-export async function uploadCourseImage(file, deps = {}) {
+export async function uploadCourseImage(file, deps = {}, uploadOptions = {}) {
   if (!file) return { url: '', path: '' };
 
   const fileCheck = validateCourseImageFile(file);
@@ -104,13 +105,29 @@ export async function uploadCourseImage(file, deps = {}) {
     refFn = storageCtx?.ref,
     uploadBytesFn = storageCtx?.uploadBytes,
     getDownloadURLFn = storageCtx?.getDownloadURL,
+    generateVersionId,
   } = deps;
 
   // Optimizar imagen antes de subir
   const optimizedFile = await compressFn(file);
   const timestamp = Date.now();
   const cleanFileName = (optimizedFile.name || file.name || 'course.jpg').replace(/[^a-zA-Z0-9.-]/g, '_');
-  const storagePath = `courses/${timestamp}_${cleanFileName}`;
+
+  let storagePath = uploadOptions?.targetPath || deps?.targetPath || '';
+  if (!storagePath) {
+    if (uploadOptions?.docId) {
+      storagePath = resolveNextVersionedImageTarget({
+        currentImage: uploadOptions.currentImage ?? null,
+        folder: 'courses',
+        docId: uploadOptions.docId,
+        versionId: uploadOptions.versionId,
+        generateVersionId,
+      }).path;
+    } else {
+      storagePath = `courses/${timestamp}_${cleanFileName}`;
+    }
+  }
+
   const storageRef = refFn(storageInstance, storagePath);
 
   try {
@@ -427,17 +444,35 @@ export async function getCourseById(id) {
  * @param {Object} [deps]
  * @returns {Promise<Object>}
  */
+const DEFINITE_FIRESTORE_REJECTION_CODES = new Set([
+  'permission-denied',
+  'invalid-argument',
+  'failed-precondition',
+  'not-found',
+  'already-exists',
+  'out-of-range',
+  'unimplemented',
+  'unauthenticated',
+]);
+
+function isDefiniteFirestoreWriteRejection(error) {
+  const rawCode = typeof error?.code === 'string' ? error.code.trim().toLowerCase() : '';
+  const normalizedCode = rawCode.startsWith('firestore/') ? rawCode.slice(10) : rawCode;
+  return DEFINITE_FIRESTORE_REJECTION_CODES.has(normalizedCode);
+}
+
 export async function saveCourse(courseData, imageFile = null, deps = {}) {
   const {
     firestoreDb = db,
     docFn = doc,
     getDocFn = getDoc,
+    setDocFn = setDoc,
     updateDocFn = updateDoc,
-    addDocFn = addDoc,
     collectionFn = collection,
     serverTimestampFn = serverTimestamp,
-    uploadImageFn = (file) => uploadCourseImage(file, deps),
+    uploadImageFn = (file, uploadOpts) => uploadCourseImage(file, deps, uploadOpts),
     deleteImageFn = (url) => deleteCourseImage(url, deps),
+    generateVersionId,
   } = deps;
 
   const trimmedInputImage = typeof courseData.image === 'string' ? courseData.image.trim() : '';
@@ -449,23 +484,44 @@ export async function saveCourse(courseData, imageFile = null, deps = {}) {
     throw new Error(validation.errors[0]);
   }
 
-  let previousImageUrl = courseData.previousImage || null;
-  if (courseData.id && previousImageUrl === null) {
+  const isEditing = Boolean(courseData.id);
+  const newDocRef = isEditing ? null : docFn(collectionFn(firestoreDb, COURSES_COLLECTION));
+  const targetDocId = isEditing ? courseData.id : newDocRef.id;
+
+  const hasExplicitPreviousImage =
+    typeof courseData.previousImage === 'string' && courseData.previousImage.trim().length > 0;
+
+  let previousImageUrl = hasExplicitPreviousImage ? courseData.previousImage.trim() : '';
+  if (isEditing && imageFile && !hasExplicitPreviousImage) {
     try {
       const existingSnap = await getDocFn(docFn(firestoreDb, COURSES_COLLECTION, courseData.id));
       if (existingSnap.exists()) {
         const existingData = existingSnap.data();
         previousImageUrl = existingData.image || existingData.imageUrl || existingData.storagePath || '';
       }
-    } catch {
-      previousImageUrl = '';
+    } catch (readError) {
+      throw new Error(
+        `No se pudo verificar la imagen actual del curso antes de actualizar: ${readError?.message || 'error de lectura'}`,
+        { cause: readError }
+      );
     }
   }
 
   let uploadedResult = null;
   let imageUrl = trimmedInputImage;
   if (imageFile) {
-    uploadedResult = await uploadImageFn(imageFile);
+    const target = resolveNextVersionedImageTarget({
+      currentImage: isEditing ? previousImageUrl : null,
+      folder: 'courses',
+      docId: targetDocId,
+      generateVersionId,
+    });
+    uploadedResult = await uploadImageFn(imageFile, {
+      targetPath: target.path,
+      docId: targetDocId,
+      slot: target.slot,
+      versionId: target.versionId,
+    });
     imageUrl = uploadedResult.url;
   }
 
@@ -496,39 +552,35 @@ export async function saveCourse(courseData, imageFile = null, deps = {}) {
 
   let savedResult;
   try {
-    if (courseData.id) {
+    if (isEditing) {
       const docRef = docFn(firestoreDb, COURSES_COLLECTION, courseData.id);
       await updateDocFn(docRef, payload);
       savedResult = { id: courseData.id, ...payload };
     } else {
       payload.createdAt = serverTimestampFn();
-      const docRef = await addDocFn(collectionFn(firestoreDb, COURSES_COLLECTION), payload);
-      savedResult = { id: docRef.id, ...payload };
+      await setDocFn(newDocRef, payload);
+      savedResult = { id: newDocRef.id, ...payload };
     }
     clearCoursesCache();
   } catch (error) {
-    // Si falló Firestore tras subir una nueva imagen, NO tocar la imagen anterior;
-    // intentar limpiar solo la nueva imagen recién subida.
+    // Solo intentar limpiar la nueva imagen ante un rechazo inequívoco de Firestore antes de persistir.
+    // Ante errores ambiguos (red/timeout/desconocidos), conservar la nueva carga para no romper una
+    // escritura que pudo confirmarse en servidor; jamás eliminar la imagen anterior.
     if (uploadedResult?.path) {
-      await deleteImageFn(uploadedResult.path).catch(() => {});
+      if (isDefiniteFirestoreWriteRejection(error)) {
+        await deleteImageFn(uploadedResult.path).catch(() => {});
+      } else {
+        console.warn(
+          `[coursesService] Error ambiguo al guardar en Firestore; se conserva la nueva imagen potencialmente huérfana: ${uploadedResult.path}`
+        );
+      }
     }
     console.error("Error al guardar curso en Firestore:", error);
     throw error;
   }
 
-  // Solo tras confirmar Firestore, limpiar la imagen anterior si fue reemplazada y pertenece a Storage
-  if (
-    courseData.id &&
-    previousImageUrl &&
-    previousImageUrl !== imageUrl &&
-    isFirebaseStorageUrlOrPath(previousImageUrl, 'courses')
-  ) {
-    const cleanup = await deleteImageFn(previousImageUrl);
-    if (cleanup?.warning) {
-      savedResult.storageCleanupWarning = cleanup.warning;
-    }
-  }
-
+  // En esta fase (7.2.3.4) no se elimina la imagen anterior tras una actualización exitosa;
+  // la limpieza de versiones antiguas se diseñará por separado.
   return savedResult;
 }
 
