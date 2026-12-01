@@ -25,6 +25,7 @@ import {
   where,
   limit,
   serverTimestamp,
+  deleteField,
 } from 'firebase/firestore';
 import {
   validateEmulatorEnv,
@@ -257,6 +258,141 @@ test('3. Testimonios, categorías, especialidades y settings/contact', async () 
   await assertPermissionDenied(deleteDoc(doc(clientDb, 'settings/contact')));
   await deleteDoc(doc(clientDb, 'specialties/nueva-spec'));
   await deleteDoc(doc(clientDb, 'categories/nueva'));
+});
+
+test('3B. Validación de esquema en categories, specialties y testimonials (positivos, negativos e históricos)', async () => {
+  // Documentos históricos mínimos sin campos opcionales
+  await adminDb.doc('categories/hist-cat').set({ name: 'Histórica', order: 0, active: true });
+  await adminDb.doc('specialties/hist-spec').set({ name: 'Esp Histórica', categoryId: 'hist-cat', order: 0, active: true });
+  await adminDb.doc('testimonials/hist-test').set({ studentName: 'Alumno Histórico', status: 'published' });
+
+  await signInAs('backup');
+
+  // Positivos: actualización de documentos históricos y creación con campos opcionales válidos
+  await updateDoc(doc(clientDb, 'categories/hist-cat'), { name: 'Histórica Actualizada', id: 'hist-cat', slug: 'hist-cat', updatedAt: serverTimestamp() });
+  await updateDoc(doc(clientDb, 'specialties/hist-spec'), { name: 'Esp Histórica Editada', keywords: ['oficio'], provisional: true });
+  await updateDoc(doc(clientDb, 'testimonials/hist-test'), { rating: 5, comment: 'Excelente curso', status: 'draft' });
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'categories/hist-cat'), { id: 'hist-cat-otro' }));
+
+  await setDoc(doc(clientDb, 'categories/cat-valida'), {
+    id: 'cat-valida',
+    slug: 'cat-valida',
+    name: 'Categoría Válida',
+    icon: 'ri-folder-line',
+    order: 1,
+    active: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  await setDoc(doc(clientDb, 'specialties/spec-valida'), {
+    id: 'spec-valida',
+    slug: 'spec-valida',
+    name: 'Especialidad Válida',
+    shortLabel: 'Válida',
+    categoryId: 'cat-valida',
+    icon: 'ri-book-line',
+    keywords: Array.from({ length: 30 }, (_, idx) => `kw-${idx + 1}`),
+    order: 1,
+    active: true,
+    provisional: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  await setDoc(doc(clientDb, 'testimonials/test-valido'), {
+    studentName: 'María López',
+    status: 'hidden',
+    roleOrCourse: 'Egresada',
+    title: 'Buen taller',
+    comment: 'Recomendado',
+    rating: 4,
+    avatar: '/assets/img/testimonial-profile-1.webp',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  // Negativos categories: campos obligatorios ausentes, tipos incorrectos, rangos, opcionales, deleteField e inmutabilidad id/slug
+  await assertPermissionDenied(setDoc(doc(clientDb, 'categories/cat-no-name'), { order: 1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'categories/cat-empty-name'), { name: '', order: 1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'categories/cat-num-name'), { name: 123, order: 1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'categories/cat-long-name'), { name: 'A'.repeat(81), order: 1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'categories/cat-no-order'), { name: 'Sin Orden', active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'categories/cat-str-order'), { name: 'Orden Str', order: '1', active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'categories/cat-neg-order'), { name: 'Negativa', order: -1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'categories/cat-no-active'), { name: 'Sin Activo', order: 1 }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'categories/cat-bad-active'), { name: 'Mala', order: 1, active: 'true' }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'categories/cat-bad-icon'), { name: 'Icono', order: 1, active: true, icon: 'i'.repeat(81) }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'categories/cat-bad-id'), { id: 'x'.repeat(121), name: 'Id Largo', order: 1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'categories/cat-bad-slug'), { slug: 's'.repeat(121), name: 'Slug Largo', order: 1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'categories/cat-bad-ts'), { name: 'TS', order: 1, active: true, createdAt: '2026-01-01' }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'categories/cat-valida'), { id: 'otro-id' }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'categories/cat-valida'), { slug: 'otro-slug' }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'categories/cat-valida'), { id: deleteField() }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'categories/cat-valida'), { slug: deleteField() }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'categories/cat-valida'), { name: deleteField() }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'categories/cat-valida'), { order: deleteField() }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'categories/cat-valida'), { active: deleteField() }));
+
+  // Negativos specialties: campos obligatorios ausentes, tipos incorrectos, keywords (límite/elementos), opcionales, deleteField e inmutabilidad id/slug
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-no-cat'), { name: 'Sin Cat', order: 1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-empty-cat'), { name: 'Cat Vacía', categoryId: '', order: 1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-long-cat'), { name: 'Cat Larga', categoryId: 'c'.repeat(121), order: 1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-no-name'), { categoryId: 'cat-valida', order: 1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-long-name'), { name: 'B'.repeat(101), categoryId: 'cat-valida', order: 1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-no-order'), { name: 'Sin Orden', categoryId: 'cat-valida', active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-neg-order'), { name: 'Neg', categoryId: 'cat-valida', order: -1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-no-active'), { name: 'Sin Activo', categoryId: 'cat-valida', order: 1 }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-bad-short'), { name: 'Short', shortLabel: 's'.repeat(81), categoryId: 'cat-valida', order: 1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-bad-icon'), { name: 'Icon', icon: 'i'.repeat(81), categoryId: 'cat-valida', order: 1, active: true }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-bad-prov'), { name: 'Prov', categoryId: 'cat-valida', order: 1, active: true, provisional: 'true' }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-bad-kw'), { name: 'Kw', categoryId: 'cat-valida', order: 1, active: true, keywords: 'no-lista' }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-kw-31'), { name: 'Kw31', categoryId: 'cat-valida', order: 1, active: true, keywords: Array.from({ length: 31 }, (_, idx) => `k-${idx}`) }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-kw-elem'), { name: 'KwElem', categoryId: 'cat-valida', order: 1, active: true, keywords: ['valida', 123] }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'specialties/spec-bad-ts'), { name: 'TS', categoryId: 'cat-valida', order: 1, active: true, updatedAt: 12345 }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'specialties/spec-valida'), { id: 'otro-id' }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'specialties/spec-valida'), { slug: 'otro-slug' }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'specialties/spec-valida'), { id: deleteField() }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'specialties/spec-valida'), { slug: deleteField() }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'specialties/spec-valida'), { categoryId: deleteField() }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'specialties/spec-valida'), { name: deleteField() }));
+
+  // Negativos testimonials: campos obligatorios, opcionales, límites, deleteField y tipos
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-missing-name'), { status: 'published' }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-no-name'), { studentName: '', status: 'published' }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-num-name'), { studentName: 99, status: 'published' }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-long-name'), { studentName: 'C'.repeat(101), status: 'published' }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-missing-status'), { studentName: 'Ana' }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-bad-status'), { studentName: 'Ana', status: 'archived' }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-bad-role'), { studentName: 'Ana', status: 'published', roleOrCourse: 'r'.repeat(151) }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-bad-title'), { studentName: 'Ana', status: 'published', title: 't'.repeat(151) }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-bad-comment'), { studentName: 'Ana', status: 'published', comment: 'c'.repeat(2001) }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-bad-avatar'), { studentName: 'Ana', status: 'published', avatar: 'a'.repeat(1001) }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-rating-0'), { studentName: 'Ana', status: 'published', rating: 0 }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-rating-6'), { studentName: 'Ana', status: 'published', rating: 6 }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-rating-str'), { studentName: 'Ana', status: 'published', rating: '5' }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-rating-null'), { studentName: 'Ana', status: 'published', rating: null }));
+  await assertPermissionDenied(setDoc(doc(clientDb, 'testimonials/t-bad-ts'), { studentName: 'Ana', status: 'published', createdAt: 'hoy' }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'testimonials/test-valido'), { studentName: deleteField() }));
+  await assertPermissionDenied(updateDoc(doc(clientDb, 'testimonials/test-valido'), { status: deleteField() }));
+
+  // Sin autenticación ni claims admin: no pueden escribir documentos aunque cumplan esquema válido
+  for (const roleKey of ['anon', 'plain', 'legacy']) {
+    await signInAs(roleKey);
+    await assertPermissionDenied(setDoc(doc(clientDb, `categories/no-auth-${roleKey}`), { name: 'Válida', order: 1, active: true }));
+    await assertPermissionDenied(setDoc(doc(clientDb, `specialties/no-auth-${roleKey}`), { name: 'Válida', categoryId: 'cat-valida', order: 1, active: true }));
+    await assertPermissionDenied(setDoc(doc(clientDb, `testimonials/no-auth-${roleKey}`), { studentName: 'Válida', status: 'published' }));
+  }
+
+  await signInAs('backup');
+
+  // Backup puede eliminar testimonios válidos pero NO categorías/especialidades
+  await deleteDoc(doc(clientDb, 'testimonials/test-valido'));
+  await assertPermissionDenied(deleteDoc(doc(clientDb, 'specialties/spec-valida')));
+  await assertPermissionDenied(deleteDoc(doc(clientDb, 'categories/cat-valida')));
+
+  // Owner limpia categorías/especialidades de prueba
+  await signInAs('owner');
+  await deleteDoc(doc(clientDb, 'specialties/spec-valida'));
+  await deleteDoc(doc(clientDb, 'categories/cat-valida'));
 });
 
 test('4. Preinscripciones: creación pública validada, privacidad y actualización restringida a estado', async () => {
