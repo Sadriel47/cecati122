@@ -18,6 +18,105 @@ service cloud.firestore {
         && request.auth.token.adminLevel == 'owner';
     }
 
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
+    function isImmutableIfPresent(field) {
+      return !(field in resource.data) || request.resource.data[field] == resource.data[field];
+    }
+
+    function isValidCategory(data) {
+      return data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.order is number
+        && data.order >= 0
+        && data.active is bool
+        && isOptionalString(data, 'id', 120)
+        && isOptionalString(data, 'slug', 120)
+        && isOptionalString(data, 'icon', 80)
+        && isOptionalTimestamp(data, 'createdAt')
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidKeywordsList(items) {
+      return items is list
+        && items.size() <= 30
+        && (items.size() <= 0 || items[0] is string)
+        && (items.size() <= 1 || items[1] is string)
+        && (items.size() <= 2 || items[2] is string)
+        && (items.size() <= 3 || items[3] is string)
+        && (items.size() <= 4 || items[4] is string)
+        && (items.size() <= 5 || items[5] is string)
+        && (items.size() <= 6 || items[6] is string)
+        && (items.size() <= 7 || items[7] is string)
+        && (items.size() <= 8 || items[8] is string)
+        && (items.size() <= 9 || items[9] is string)
+        && (items.size() <= 10 || items[10] is string)
+        && (items.size() <= 11 || items[11] is string)
+        && (items.size() <= 12 || items[12] is string)
+        && (items.size() <= 13 || items[13] is string)
+        && (items.size() <= 14 || items[14] is string)
+        && (items.size() <= 15 || items[15] is string)
+        && (items.size() <= 16 || items[16] is string)
+        && (items.size() <= 17 || items[17] is string)
+        && (items.size() <= 18 || items[18] is string)
+        && (items.size() <= 19 || items[19] is string)
+        && (items.size() <= 20 || items[20] is string)
+        && (items.size() <= 21 || items[21] is string)
+        && (items.size() <= 22 || items[22] is string)
+        && (items.size() <= 23 || items[23] is string)
+        && (items.size() <= 24 || items[24] is string)
+        && (items.size() <= 25 || items[25] is string)
+        && (items.size() <= 26 || items[26] is string)
+        && (items.size() <= 27 || items[27] is string)
+        && (items.size() <= 28 || items[28] is string)
+        && (items.size() <= 29 || items[29] is string);
+    }
+
+    function isValidSpecialty(data) {
+      return data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 100
+        && data.categoryId is string
+        && data.categoryId.size() >= 1
+        && data.categoryId.size() <= 120
+        && data.order is number
+        && data.order >= 0
+        && data.active is bool
+        && isOptionalString(data, 'id', 120)
+        && isOptionalString(data, 'slug', 120)
+        && isOptionalString(data, 'shortLabel', 80)
+        && isOptionalString(data, 'icon', 80)
+        && (!('keywords' in data) || isValidKeywordsList(data.keywords))
+        && isOptionalBool(data, 'provisional')
+        && isOptionalTimestamp(data, 'createdAt')
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidTestimonial(data) {
+      return data.studentName is string
+        && data.studentName.size() >= 1
+        && data.studentName.size() <= 100
+        && data.status in ['published', 'hidden', 'draft']
+        && isOptionalString(data, 'roleOrCourse', 150)
+        && isOptionalString(data, 'title', 150)
+        && isOptionalString(data, 'comment', 2000)
+        && isOptionalString(data, 'avatar', 1000)
+        && (!('rating' in data) || (data.rating is number && data.rating >= 1 && data.rating <= 5))
+        && isOptionalTimestamp(data, 'createdAt')
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
     // Cursos: lectura pública solo de activos; creación/edición para owner/backup; eliminación exclusiva owner
     match /courses/{courseId} {
       allow read: if resource.data.status == 'active' || isAdmin();
@@ -42,10 +141,11 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Testimonios: lectura pública solo de publicados; administración completa para owner/backup
+    // Testimonios: lectura pública solo de publicados; administración completa para owner/backup con validación de esquema
     match /testimonials/{testimonialId} {
       allow read: if resource.data.status == 'published' || isAdmin();
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidTestimonial(request.resource.data);
+      allow delete: if isAdmin();
     }
 
     // Solicitudes de Pre-registro (preRegistrations): creación pública con allow-list estricta; lectura y estado para owner/backup; eliminación exclusiva owner
@@ -99,16 +199,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Catálogo dinámico: categorías y especialidades; eliminación exclusiva owner
+    // Catálogo dinámico: categorías y especialidades; eliminación exclusiva owner; validación de esquema e inmutabilidad id/slug
     match /categories/{catId} {
       allow read: if true;
-      allow create, update: if isAdmin();
+      allow create: if isAdmin() && isValidCategory(request.resource.data);
+      allow update: if isAdmin()
+        && isValidCategory(request.resource.data)
+        && isImmutableIfPresent('id')
+        && isImmutableIfPresent('slug');
       allow delete: if isOwner();
     }
 
     match /specialties/{specId} {
       allow read: if true;
-      allow create, update: if isAdmin();
+      allow create: if isAdmin() && isValidSpecialty(request.resource.data);
+      allow update: if isAdmin()
+        && isValidSpecialty(request.resource.data)
+        && isImmutableIfPresent('id')
+        && isImmutableIfPresent('slug');
       allow delete: if isOwner();
     }
 
