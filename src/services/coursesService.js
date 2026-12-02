@@ -10,6 +10,7 @@ import {
   query,
   where,
   limit,
+  getCountFromServer,
   serverTimestamp
 } from 'firebase/firestore';
 import {
@@ -133,31 +134,12 @@ export async function getCourses(category = 'todos', publicOnly = false) {
     }
 
     const q = query(coursesRef, ...constraints);
-    let querySnapshot = await getDocs(q);
-
-    // Fallback de seguridad: si la consulta filtrada pública retorna vacío, reintentar sin status para migración
-    if (publicOnly && querySnapshot.empty) {
-      const fallbackConstraints = [limit(24)];
-      if (category && category !== 'todos') {
-        fallbackConstraints.push(where('category', '==', category));
-      }
-      const fallbackQ = query(coursesRef, ...fallbackConstraints);
-      querySnapshot = await getDocs(fallbackQ);
-    }
+    const querySnapshot = await getDocs(q);
 
     const courses = [];
-    
+
     querySnapshot.forEach((docSnap) => {
-      const data = docSnap.data();
-      // Migración on-the-fly: si el curso no tiene status, lo actualizamos a 'active'
-      if (data.status === undefined) {
-        const docRef = doc(db, COURSES_COLLECTION, docSnap.id);
-        updateDoc(docRef, { status: 'active' }).catch(err => 
-          console.warn(`Error al migrar status para curso ${docSnap.id}:`, err.message)
-        );
-        data.status = 'active';
-      }
-      courses.push({ id: docSnap.id, ...data });
+      courses.push({ id: docSnap.id, ...docSnap.data() });
     });
 
     if (!category || category === 'todos') {
@@ -180,16 +162,34 @@ export async function getCourses(category = 'todos', publicOnly = false) {
  * @returns {Promise<number>}
  */
 export async function getCourseCount() {
-  const cachedCount = localStorage.getItem('cecati_course_count');
+  let cachedCount = null;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      cachedCount = localStorage.getItem('cecati_course_count');
+    }
+  } catch {
+    cachedCount = null;
+  }
 
   try {
-    const courses = await getCourses('todos');
-    const total = courses.length;
-    localStorage.setItem('cecati_course_count', total.toString());
+    const coursesRef = collection(db, COURSES_COLLECTION);
+    const q = query(coursesRef, where('status', '==', 'active'));
+    const snapshot = await getCountFromServer(q);
+    const total = snapshot.data().count;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('cecati_course_count', total.toString());
+      }
+    } catch {
+      // Ignorar errores de almacenamiento local para no impedir la respuesta de Firestore
+    }
     return total;
   } catch {
-    if (cachedCount) {
-      return parseInt(cachedCount, 10);
+    if (typeof cachedCount === 'string' && cachedCount.trim() !== '') {
+      const parsed = Number(cachedCount.trim());
+      if (Number.isSafeInteger(parsed) && parsed >= 0) {
+        return parsed;
+      }
     }
     return 0;
   }

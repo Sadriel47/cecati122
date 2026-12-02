@@ -70,14 +70,14 @@ export async function deletePostImage(storagePathOrUrl) {
 export async function getPosts(category = 'todas') {
   try {
     const postsRef = collection(db, POSTS_COLLECTION);
-    const querySnapshot = await getDocs(postsRef);
+    const q = query(postsRef, where('status', '==', 'published'));
+    const querySnapshot = await getDocs(q);
     const posts = [];
     const cat = (category || 'todas').trim().toLowerCase();
 
     querySnapshot.forEach((snap) => {
       const data = snap.data();
-      // Incluye la noticia si su estado no es explícitamente borrador
-      if (data.status !== 'draft') {
+      if (data.status === 'published') {
         if (!cat || cat === 'todas' || cat === 'todos' || (data.category && data.category.toLowerCase() === cat)) {
           posts.push({ id: snap.id, ...data });
         }
@@ -129,16 +129,10 @@ export async function getAllPostsAdmin() {
  */
 export async function getPostByIdOrSlug(idOrSlug) {
   try {
-    if (db) {
-      const docRef = doc(db, POSTS_COLLECTION, idOrSlug);
-      const docSnap = await getDoc(docRef);
-
-      if (docSnap.exists()) {
-        return { id: docSnap.id, ...docSnap.data() };
-      }
-
+    if (db && idOrSlug) {
       const postsRef = collection(db, POSTS_COLLECTION);
-      const querySnapshot = await getDocs(postsRef);
+      const q = query(postsRef, where('status', '==', 'published'));
+      const querySnapshot = await getDocs(q);
       let found = null;
       querySnapshot.forEach((snap) => {
         const data = snap.data();
