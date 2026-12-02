@@ -1,3 +1,6 @@
+import { isValidImageSrc } from '../../../utils/imageUtils';
+import { SmartImage } from '../../common/SmartImage';
+
 export function TestimonialModal({
   isOpen,
   currentTestimonial,
@@ -22,6 +25,11 @@ export function TestimonialModal({
 }) {
   if (!isOpen) return null;
 
+  const handleFormSubmit = (e) => {
+    setTAvatarFile?.(null);
+    onSubmit(e);
+  };
+
   return (
     <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
       <div className="relative w-full max-w-2xl bg-white dark:bg-gray-800 rounded-3xl overflow-hidden shadow-2xl border border-gray-200 dark:border-gray-700 flex flex-col max-h-[92vh] my-auto">
@@ -43,7 +51,7 @@ export function TestimonialModal({
           </button>
         </div>
 
-        <form onSubmit={onSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        <form onSubmit={handleFormSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
           <div className="p-6 overflow-y-auto space-y-4 flex-1 custom-scrollbar">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
@@ -108,26 +116,34 @@ export function TestimonialModal({
               </div>
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-2">
               <label className="font-bold text-gray-900 dark:text-white text-xs flex items-center gap-1.5">
                 <i className="ri-user-smile-line text-cecati"></i>
-                <span>Foto de Perfil del Alumno (Subir imagen o URL)</span>
+                <span>Foto de Perfil del Alumno (URL o ruta /assets/)</span>
               </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => setTAvatarFile(e.target.files[0] || null)}
-                  className="text-xs file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-cecati file:text-white hover:file:bg-cecati-hover cursor-pointer"
-                />
-              </div>
+              <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 rounded-lg px-2.5 py-1.5">
+                Carga de archivos locales deshabilitada temporalmente. Usa una URL externa (`https://...`) o una ruta `/assets/...`.
+              </p>
               <input
                 type="text"
-                placeholder="O usa ruta local / URL (ej. /assets/img/testimonial-profile-1.png)"
+                placeholder="Usa ruta local / URL (ej. /assets/img/testimonial-profile-1.webp)"
                 value={tAvatar}
                 onChange={(e) => setTAvatar(e.target.value)}
                 className="w-full px-4 py-2 rounded-xl bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 text-xs mt-1"
               />
+              {tAvatar && isValidImageSrc(tAvatar) && (
+                <div className="flex items-center gap-3 p-2 rounded-xl bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-600">
+                  <SmartImage
+                    src={tAvatar}
+                    alt={tStudentName || 'Vista previa de avatar'}
+                    className="w-12 h-12 object-cover rounded-full border border-gray-200 dark:border-gray-600 shrink-0"
+                    fallbackClassName="w-12 h-12 rounded-full border border-gray-200 dark:border-gray-600 shrink-0"
+                  />
+                  <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                    Vista previa de URL actual
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="space-y-1">

@@ -79,6 +79,8 @@ export function CourseModal({
   useEffect(() => {
     if (!isOpen) return;
     setSpecialtyError('');
+    setImageError('');
+    setFormImageFile?.(null);
 
     if (formSpecialtyId) {
       const spec = getSpecialtyById(formSpecialtyId);
@@ -166,10 +168,11 @@ export function CourseModal({
       setSpecialtyError(check.error);
       return;
     }
-    if (!formImageFile && (!formImage || !isValidImageSrc(formImage))) {
-      setImageError('Ingresa una URL de imagen válida o selecciona un archivo JPG, PNG o WebP.');
+    if (!formImage || !isValidImageSrc(formImage)) {
+      setImageError('Ingresa una URL de imagen válida (https://... o /assets/...).');
       return;
     }
+    setFormImageFile?.(null);
     setSpecialtyError('');
     setImageError('');
     onSubmit(e);
@@ -384,38 +387,20 @@ export function CourseModal({
                 />
               </div>
 
-              {/* Imagen de Portada (Archivo local o URL externa) */}
+              {/* Imagen de Portada (URL externa o ruta estática) */}
               <div className="space-y-2">
                 <label className="font-bold text-gray-900 dark:text-white flex items-center gap-1.5">
                   <i className="ri-image-line text-cecati"></i>
-                  <span>Imagen de Portada (Subir archivo o URL) *</span>
+                  <span>Imagen de Portada (URL o ruta /assets/) *</span>
                 </label>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={savingCourse}
-                    onChange={handleImageFileChange}
-                    className="text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-cecati file:text-white hover:file:bg-cecati-hover cursor-pointer disabled:opacity-50"
-                  />
-                  {formImageFile && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormImageFile?.(null);
-                        setImageError('');
-                      }}
-                      className="text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
-                    >
-                      Quitar archivo
-                    </button>
-                  )}
-                </div>
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 rounded-lg px-2.5 py-1.5">
+                  Carga de archivos locales deshabilitada temporalmente. Usa una URL externa (`https://...`) o una ruta `/assets/...`.
+                </p>
 
                 <input
                   type="text"
-                  placeholder="O pega una URL externa válida (https://...)"
+                  placeholder="Ingresa una URL externa válida (https://...) o /assets/..."
                   value={formImage}
                   onChange={(e) => {
                     setImageError('');
@@ -428,16 +413,16 @@ export function CourseModal({
                   <p className="text-[11px] font-bold text-red-600 dark:text-red-400">{imageError}</p>
                 )}
 
-                {(filePreviewUrl || formImage) && (
+                {formImage && isValidImageSrc(formImage) && (
                   <div className="flex items-center gap-3 p-2 rounded-xl bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-600">
                     <SmartImage
-                      src={filePreviewUrl || formImage}
+                      src={formImage}
                       alt={formTitle || 'Vista previa del curso'}
                       className="w-16 h-12 object-cover rounded-lg border border-gray-200 dark:border-gray-600 shrink-0"
                       fallbackClassName="w-16 h-12 rounded-lg border border-gray-200 dark:border-gray-600 shrink-0"
                     />
                     <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
-                      {formImageFile ? `Archivo seleccionado: ${formImageFile.name}` : 'Vista previa de URL actual'}
+                      Vista previa de URL actual
                     </div>
                   </div>
                 )}

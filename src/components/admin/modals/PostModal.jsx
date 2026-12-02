@@ -1,3 +1,6 @@
+import { isValidImageSrc } from '../../../utils/imageUtils';
+import { SmartImage } from '../../common/SmartImage';
+
 export function PostModal({
   isOpen,
   currentPost,
@@ -30,6 +33,11 @@ export function PostModal({
 }) {
   if (!isOpen) return null;
 
+  const handleFormSubmit = (e) => {
+    setPostImageFile?.(null);
+    onSubmit(e);
+  };
+
   return (
     <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
       <div className="relative w-full max-w-3xl bg-white dark:bg-gray-800 rounded-3xl overflow-hidden shadow-2xl border border-gray-200 dark:border-gray-700 flex flex-col max-h-[92vh] my-auto">
@@ -51,7 +59,7 @@ export function PostModal({
           </button>
         </div>
 
-        <form onSubmit={onSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        <form onSubmit={handleFormSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
           <div className="p-6 overflow-y-auto space-y-4 flex-1 custom-scrollbar">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2 space-y-1">
@@ -164,26 +172,34 @@ export function PostModal({
               />
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-2">
               <label className="font-bold text-gray-900 dark:text-white text-xs flex items-center gap-1.5">
                 <i className="ri-image-line text-cecati"></i>
-                <span>Imagen de Portada (Subir archivo o URL)</span>
+                <span>Imagen de Portada (URL o ruta /assets/)</span>
               </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => setPostImageFile(e.target.files[0] || null)}
-                  className="text-xs file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-cecati file:text-white hover:file:bg-cecati-hover cursor-pointer"
-                />
-              </div>
+              <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 rounded-lg px-2.5 py-1.5">
+                Carga de archivos locales deshabilitada temporalmente. Usa una URL externa (`https://...`) o una ruta `/assets/...`.
+              </p>
               <input
                 type="text"
-                placeholder="O pega una URL de imagen externa (https://...)"
+                placeholder="Pega una URL de imagen externa (https://...) o /assets/..."
                 value={postImage}
                 onChange={(e) => setPostImage(e.target.value)}
                 className="w-full px-4 py-2 rounded-xl bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 text-xs mt-1"
               />
+              {postImage && isValidImageSrc(postImage) && (
+                <div className="flex items-center gap-3 p-2 rounded-xl bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-600">
+                  <SmartImage
+                    src={postImage}
+                    alt={postTitle || 'Vista previa de portada'}
+                    className="w-16 h-12 object-cover rounded-lg border border-gray-200 dark:border-gray-600 shrink-0"
+                    fallbackClassName="w-16 h-12 rounded-lg border border-gray-200 dark:border-gray-600 shrink-0"
+                  />
+                  <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                    Vista previa de URL actual
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="space-y-1">
